@@ -16,7 +16,7 @@ swift test
 open "dist/Sense control.app"
 ```
 
-The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own signing identity. The script does not notarize the app. Choose a permanent location for the app before granting Accessibility. Local rebuilds can require fresh permission. If macOS lists an older build as enabled but Overview still says **Open Settings**, remove the old entry in System Settings → Privacy & Security → Accessibility and add the current app.
+The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own signing identity. The script does not notarize the app. Choose a permanent location such as `~/Applications` before granting Accessibility. If a rebuild leaves the app asking for permission, see [Repair Accessibility after an update](#repair-accessibility-after-an-update).
 
 ## First use
 
@@ -26,6 +26,15 @@ The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own
 4. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
 Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls or switch off **Settings → Bring ChatGPT forward from other apps**. With that option off, dictation still works from Sense control and ChatGPT. The long-press shortcut to open ChatGPT can be unassigned separately.
+
+## Repair Accessibility after an update
+
+If the switch in System Settings is on but R2 still shows **Enable Accessibility**, check **Overview**. Local builds use ad hoc signing by default. Rebuilding the executable can change its [code identity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). Importing a mapping leaves the signed app unchanged.
+
+1. Choose **Quit Sense control** from the menu bar, then reopen the installed app. If Overview says **Accessibility Allowed**, you are done.
+2. If the mismatch persists, quit Sense control again. To [reset only this app’s Accessibility approval](https://developer.apple.com/documentation/xcode/resetting-access-to-protected-resources-in-macos), run `tccutil reset Accessibility com.carlzhangxuan.SenseControl` in Terminal.
+3. Reopen the same installed copy. In Overview, click **Open Settings**. Enable **Sense control** under Privacy & Security → Accessibility and authenticate in the macOS prompt.
+4. Quit and reopen the app once more. Confirm **Accessibility Allowed** and **DualSense Connected** in Overview before trying R2.
 
 ## Default mapping
 
