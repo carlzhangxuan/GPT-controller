@@ -38,7 +38,7 @@ struct DictationPlan {
     }
 }
 
-// Sense control never opens a microphone. It operates the selected ChatGPT window's own dictation controls.
+// Dictation uses ChatGPT's own controls. The optional local input test is separate.
 final class Composer {
     let app: NSRunningApplication
     let root: AXUIElement

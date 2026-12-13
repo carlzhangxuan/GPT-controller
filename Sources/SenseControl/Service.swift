@@ -22,6 +22,10 @@ final class Service: ObservableObject {
     @Published var left = Stick()
     @Published var right = Stick()
     @Published var editing: PadAction?
+    let microphone: MicrophoneCheck
+    init(microphone: MicrophoneCheck = MicrophoneCheck()) {
+        self.microphone = microphone
+    }
     var updateIcon: () -> Void = {}
     private let hub = ControllerHub()
     private let pointer = Pointer()
@@ -49,6 +53,7 @@ final class Service: ObservableObject {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start() {
+        microphone.observe()
         keymap = ChatKeymap.load(profile: prefs.profile)
         refresh()
         pointer.validate = { [weak self] pid in self?.activePID == pid && AXIsProcessTrusted() }
@@ -71,6 +76,7 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                    self?.microphone.cancel()
                     self?.resetInput()
                 })
         }
@@ -152,6 +158,7 @@ final class Service: ObservableObject {
         summon?.cancel()
     }
     func stop() {
+        microphone.cancel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
@@ -520,6 +527,7 @@ final class Service: ObservableObject {
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
         guard hasControlAccess() else { return }
         guard let token = gate.start(key) else { return }
+        microphone.cancel()
         draft = nil
         pointer.stop()
         phase = gate.phase

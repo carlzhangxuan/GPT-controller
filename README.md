@@ -2,7 +2,7 @@
 
 Control ChatGPT’s built-in dictation with a DualSense on macOS. Hold **R2** to start dictating, release to finish, then tap **×** to send the draft after you review it. If ChatGPT queues the message, tap **□** to **Steer** it into the current reply. A Swift menu bar app handles the controller. A [JSON profile](Sources/SenseControl/ChatGPT.json) maps its buttons to ChatGPT commands.
 
-![Overview with the default voice trigger and Mac shortcut](Assets/Overview.png)
+![Overview with the default voice trigger and an example microphone level check](Assets/Overview.png)
 
 ## Build and run
 
@@ -26,6 +26,14 @@ The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own
 4. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
 Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls or switch off **Settings → Bring ChatGPT forward from other apps**. With that option off, dictation still works from Sense control and ChatGPT. The long-press shortcut to open ChatGPT can be unassigned separately.
+
+## Check your microphone
+
+**Overview → Mac default input** shows the input selected in macOS. It updates when you switch devices. Choose **Sound** to open Sound settings. A particular app may have its own input selected. If macOS has no input, the panel shows **No input device** and disables the test.
+
+Click **Test mic** and speak for a few seconds. The first test asks for microphone access for Sense control. The dots show the input level. **Sound detected** means the device delivered a sustained signal, which can include background noise. If the panel reports **No clear signal**, check mute and input volume. If access is off, use **Permissions** to review it in System Settings.
+
+The test stops after five seconds. Choose **Stop** to end it earlier. Changing inputs, leaving Overview, hiding or closing the window, or starting controller dictation also stops a test. Test again after switching inputs. Checking a mic does not require a controller or ChatGPT.
 
 ## Repair Accessibility after an update
 
@@ -112,7 +120,7 @@ The **toggle** mode taps the mapped shortcut on press and release. **hold** send
 
 ## Privacy and operation
 
-ChatGPT records and processes the audio under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Sense control does not record audio, read the transcript, use Apple Speech or paste a locally generated draft. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
+ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. Only **Test mic** opens an audio input in Sense control. It measures levels on your Mac without saving, playing back, transcribing or transmitting the audio. The test never sends a message. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
 Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
 
@@ -121,5 +129,6 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 - [ControllerCore](Sources/ControllerCore) is an independent Swift target. It uses GameController, normalizes button edges, tracks each held action, distinguishes taps from holds and computes stick velocity. It has no ChatGPT identifiers or keyboard shortcuts.
 - [Profile.swift](Sources/SenseControl/Profile.swift) and [Shortcuts.swift](Sources/SenseControl/Shortcuts.swift) validate the mapping and resolve overrides. Changes to shortcuts or button assignments only require a mapping update.
 - [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Question.swift](Sources/SenseControl/Question.swift) associates answer fields with question controls. [Steer.swift](Sources/SenseControl/Steer.swift) handles button activation and queue checks. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
+- [Microphone.swift](Sources/SenseControl/Microphone.swift) observes the default Core Audio input and runs an optional, device-specific level check. [MicrophonePanel.swift](Sources/SenseControl/MicrophonePanel.swift) displays its results.
 
-Run `swift test` to check the controller, profiles, search, migration, shortcut resolution and dictation transitions. Tests use simulated inputs and never send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests use simulated inputs and never open the microphone or send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.

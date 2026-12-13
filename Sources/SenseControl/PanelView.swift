@@ -104,7 +104,12 @@ struct PanelView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .frame(width: 798, height: 548)
-        .onReceive(tick) { _ in if NSApp.isActive && !busy { service.refresh() } }
+        .onReceive(tick) { _ in
+            if NSApp.isActive && !busy {
+                service.refresh()
+                service.microphone.refresh()
+            }
+        }
         .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
     }
     private var overview: some View {
@@ -151,7 +156,7 @@ struct PanelView: View {
                 Text(steerHint)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
-            VStack(spacing: 14) {
+            VStack(spacing: 12) {
                 Card {
                     HStack {
                         Image(systemName: "waveform").foregroundStyle(Color.accentColor)
@@ -185,17 +190,15 @@ struct PanelView: View {
                         Spacer()
                         Button(voiceShortcut) { service.editing = .talk }.help("Edit the dictation shortcut")
                     }
-                    Divider()
-                    Text(
-                        "Hold to start dictating in ChatGPT. Release to stop and review the draft. Press Send when ready."
-                    )
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button {
                         query = "voice"
                         service.tab = 1
                     } label: {
                         Label("Find voice mapping", systemImage: "magnifyingglass").frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large)
+                    }.buttonStyle(.bordered).controlSize(.regular)
+                }
+                Card {
+                    MicrophonePanel(check: service.microphone, busy: busy)
                 }
                 Card {
                     HStack {
@@ -210,12 +213,8 @@ struct PanelView: View {
                             Button("Open Settings") { service.openAccessibility() }
                         }
                     }
-                    Text(
-                        service.access
-                            ? "ChatGPT records and transcribes your voice. Sense control handles the button presses."
-                            : "Allow Sense control in System Settings to control ChatGPT with your DualSense."
-                    )
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(service.access ? "Enables ChatGPT buttons and shortcuts." : "Allow Sense control to operate ChatGPT.")
+                        .font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
             }
@@ -411,7 +410,7 @@ struct PanelView: View {
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Divider()
                 Text(
-                    "ChatGPT processes your audio. Sense control does not record, transcribe or paste your speech."
+                    "ChatGPT handles dictation. Only Test mic uses the microphone in Sense control. It never saves audio."
                 )
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             }

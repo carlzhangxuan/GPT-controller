@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private var service: Service!
     private var panel: NSWindow!
     private var item: NSStatusItem!
@@ -28,6 +28,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 798, height: 548),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         panel.title = "Sense control"
+        panel.delegate = self
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.contentView = NSHostingView(rootView: PanelView(service: service))
@@ -79,6 +80,9 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return true
     }
     func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
+    func windowWillClose(_ notification: Notification) { service.microphone.cancel() }
+    func windowWillMiniaturize(_ notification: Notification) { service.microphone.cancel() }
+    func applicationDidHide(_ notification: Notification) { service.microphone.cancel() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { service?.stop() }
 }
