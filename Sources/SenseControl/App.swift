@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @main
-final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var service: Service!
     private var panel: NSWindow!
     private var item: NSStatusItem!
@@ -32,7 +32,6 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         panel.titlebarAppearsTransparent = true
         panel.contentView = NSHostingView(rootView: PanelView(service: service))
         panel.isReleasedWhenClosed = false
-        panel.delegate = self
         panel.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menu.delegate = self
@@ -63,7 +62,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         menu.addItem(.separator())
         add("Open Sense control", #selector(show), ",")
         add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
-        add("Open " + Preferences.appName(service.prefs.openApp), #selector(openGPT))
+        add("Open " + service.prefs.appName(service.prefs.openApp), #selector(openGPT))
         menu.addItem(.separator())
         add("Quit Sense control", #selector(quit), "q")
     }
@@ -80,10 +79,6 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         return true
     }
     func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
-    func windowWillClose(_ notification: Notification) {
-        service.stopPreview()
-        service.preview = ""
-    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { service?.stop() }
 }

@@ -1,5 +1,4 @@
-import AVFoundation
-import Speech
+import ControllerCore
 import SwiftUI
 
 private struct Card<Content: View>: View {
@@ -30,10 +29,17 @@ struct PanelView: View {
     private var prefs: Preferences { service.prefs }
     private var connected: Bool { service.controller != nil }
     private var busy: Bool { service.phase != .idle }
-    private var p: Permissions { service.permissions }
-    private var voiceOK: Bool {
-        p.ready && service.microphone != nil && (!prefs.offline || service.localSupported)
+    @State private var query = ""
+    private var talkKey: PadKey? { PadKey.allCases.first { prefs[$0] == .talk } }
+    private var voiceShortcut: String {
+        if prefs.dictationMode(for: prefs.openApp) == .buttons
+            && prefs.shortcutOverrides?[PadAction.talk.rawValue] == nil
+        {
+            return "Dictate button"
+        }
+        return service.keymap.shortcut(.talk, prefs)?.title ?? "Dictate button"
     }
+    private var source: String { service.keymap.source(.talk, prefs) }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -62,11 +68,12 @@ struct PanelView: View {
             Divider()
             HStack(spacing: 9) {
                 Image(systemName: "mic.fill").foregroundStyle(.secondary)
-                Text(service.microphone ?? "No microphone").lineLimit(1).truncationMode(.middle)
+                Text("ChatGPT dictation")
                 Text("·").foregroundStyle(.secondary)
-                Text(prefs.offline ? "On-device only" : "Online recognition allowed").foregroundStyle(.secondary)
+                Text(service.status.isEmpty ? service.phase.rawValue : service.status).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
                 Spacer()
-                Button("Open " + Preferences.appName(prefs.openApp)) { service.openGPT() }
+                Button("Open " + prefs.appName(prefs.openApp)) { service.openGPT() }
                     .buttonStyle(.link)
                 Divider().frame(height: 13)
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
@@ -75,8 +82,7 @@ struct PanelView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .frame(width: 798, height: 548)
         .onReceive(tick) { _ in if NSApp.isActive && !busy { service.refresh() } }
-        .onChange(of: service.prefs.language) { _, _ in service.refresh() }
-        .onChange(of: service.tab) { _, _ in service.stopPreview() }
+        .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
     }
     private var overview: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -86,7 +92,7 @@ struct PanelView: View {
                     Circle().fill(connected ? Color.connected : .secondary).frame(width: 7, height: 7)
                     Text(connected ? "Connected" : "Disconnected").font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Bluetooth") { Permissions.settings("com.apple.BluetoothSettings") }.buttonStyle(.link)
+                    Button("Bluetooth") { Service.settings("com.apple.BluetoothSettings") }.buttonStyle(.link)
                 }
                 PadDiagram(keys: service.keys, left: service.left, right: service.right, connected: connected)
                     .frame(maxWidth: .infinity, minHeight: 173, maxHeight: .infinity)
@@ -109,81 +115,84 @@ struct PanelView: View {
                 }.frame(maxWidth: .infinity, minHeight: 27)
                 Divider()
                 HStack(spacing: 8) {
-                    hint(.talk, "Hold to talk")
+                    hint(.talk, "Dictate")
                     Spacer()
                     hint(.send, "Send")
                     Spacer()
                     hint(.cancel, "Cancel")
                 }
-                Text("In ChatGPT, release to insert text. Review it before sending.")
+                Text("Release to stop dictation. Check the draft before sending.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
             VStack(spacing: 14) {
                 Card {
                     HStack {
-                        Text("Permissions").font(.headline)
+                        Image(systemName: "waveform").foregroundStyle(Color.accentColor)
+                        Text("ChatGPT dictation").font(.headline)
                         Spacer()
-                        Text("\([p.mic == .authorized,p.speech == .authorized,p.access].filter{$0}.count) / 3")
-                            .font(.system(.callout, design: .rounded)).foregroundStyle(.secondary)
+                        Button {
+                            service.rescan()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.plain).help("Scan ChatGPT shortcuts")
                     }
-                    permission(0, "mic", "Microphone", p.mic == .authorized, p.mic == .notDetermined)
-                    permission(
-                        1, "waveform", "Speech Recognition", p.speech == .authorized, p.speech == .notDetermined)
-                    permission(2, "accessibility", "Accessibility", p.access, false)
-                    Text("Accessibility allows pasting, key presses and pointer control.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Text("Hold to talk")
+                        Spacer()
+                        Picker(
+                            "Voice button",
+                            selection: Binding(
+                                get: { talkKey },
+                                set: { if let key = $0 { service.prefs.moveDictation(to: key) } })
+                        ) {
+                            if talkKey == nil { Text("Unassigned").tag(PadKey?.none) }
+                            ForEach(PadKey.allCases) { key in Text(key.name).tag(Optional(key)) }
+                        }.labelsHidden().frame(width: 128)
+                    }
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Mac shortcut")
+                            Text(source).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(voiceShortcut) { service.editing = .talk }.help("Edit the dictation shortcut")
+                    }
+                    Divider()
+                    Text(
+                        "Hold to start dictating in ChatGPT. Release to stop and review the draft. Press Send when ready."
+                    )
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        query = "voice"
+                        service.tab = 1
+                    } label: {
+                        Label("Find voice mapping", systemImage: "magnifyingglass").frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).controlSize(.large)
                 }
                 Card {
                     HStack {
-                        Text("Mic test").font(.headline)
-                        Text(prefs.language).foregroundStyle(.secondary).font(.callout)
+                        Image(systemName: "accessibility").foregroundStyle(.secondary)
+                        Text("Accessibility").font(.headline)
                         Spacer()
-                        if !service.preview.isEmpty && !busy {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(service.preview, forType: .string)
-                            }.buttonStyle(.link)
-                            Button("Clear") { service.preview = "" }.buttonStyle(.link)
+                        if service.access {
+                            Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(
+                                Color.connected
+                            ).font(.callout)
+                        } else {
+                            Button("Open Settings") { service.openAccessibility() }
                         }
                     }
-                    ScrollView {
-                        Text(service.preview.isEmpty ? testHint : service.preview)
-                            .font(.system(size: 13)).lineSpacing(4).textSelection(.enabled)
-                            .foregroundStyle(service.preview.isEmpty ? .secondary : .primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(maxHeight: .infinity)
-                    Button {
-                        service.testVoice()
-                    } label: {
-                        Label(
-                            busy
-                                ? (service.phase == .finishing ? "Transcribing" : "Stop mic test")
-                                : "Start mic test",
-                            systemImage: busy ? "stop.fill" : "mic.fill"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(!voiceOK || service.phase == .finishing)
+                    Text(
+                        service.access
+                            ? "ChatGPT records and transcribes your voice. Sense control handles the button presses."
+                            : "Allow Sense control in System Settings to control ChatGPT with your DualSense."
+                    )
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
             }
         }
-    }
-    private var testHint: String {
-        if !p.ready {
-            return "Allow Microphone and Speech Recognition to try dictation here. Nothing will be sent."
-        }
-        if service.microphone == nil { return "Select a microphone in Sound settings." }
-        if prefs.offline && !service.localSupported {
-            return "On-device speech is unavailable. Check your dictation language in Settings."
-        }
-        if !service.status.isEmpty {
-            return service.status
-        }
-        if connected, prefs.enabled, let key = prefs.key(.talk) {
-            return
-                "Hold \(key) to talk, then release to preview. You can also use the button below. Nothing is sent to ChatGPT."
-        }
-        return "Start the test, speak, then click again to stop. Nothing will be sent to ChatGPT."
     }
     private func hint(_ action: PadAction, _ message: String) -> some View {
         HStack(spacing: 6) {
@@ -191,37 +200,66 @@ struct PanelView: View {
             Text(message).font(.callout)
         }
     }
-    private func permission(_ i: Int, _ icon: String, _ title: String, _ ok: Bool, _ ask: Bool) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 18)
-            Text(title)
-            Spacer()
-            if ok {
-                Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.connected).font(
-                    .callout)
-            } else {
-                Button(ask ? "Allow" : "Open Settings") { service.request(i) }.controlSize(.regular)
-            }
-        }.frame(height: 24)
+    private var matchedKeys: [PadKey] {
+        PadKey.allCases.filter { service.keymap.matches(query, key: $0, prefs: prefs) }
     }
     private var mapping: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(prefs.bindings.isEmpty ? "GPT defaults" : "Custom mapping").font(.headline)
-                Text("Changes save automatically").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search buttons, actions or shortcuts", text: $query)
+                        .textFieldStyle(.plain)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, 9).frame(width: 280, height: 28)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 7))
+                Text("\(matchedKeys.count) of 17").foregroundStyle(.secondary).font(.callout)
                 Spacer()
-                Button("Restore defaults") { service.prefs.bindings = [:] }.disabled(prefs.bindings.isEmpty)
-            }
-            HStack(alignment: .top, spacing: 16) {
-                bindingList(Array(PadKey.allCases.prefix(9)))
-                VStack(alignment: .leading, spacing: 12) {
-                    bindingList(Array(PadKey.allCases.dropFirst(9)))
-                    Text("Hold the open button for 0.8 s from any app.")
-                        .font(.callout).foregroundStyle(.secondary).padding(.leading, 4)
+                Menu("Profile") {
+                    Text(prefs.profile.name + (prefs.importedProfile == nil ? " · Built in" : " · Imported"))
+                    Divider()
+                    Button("Import JSON…") { service.importMapping() }
+                    Button("Export JSON…") { service.exportMapping() }
+                    Button("Use built-in profile") { service.useBuiltInMapping() }.disabled(
+                        prefs.importedProfile == nil)
+                }.fixedSize()
+                Button("Rescan ChatGPT") { service.rescan() }
+                Button("Restore defaults") {
+                    service.prefs.restoreDefaults()
+                    query = ""
+                    service.status = ""
                 }
             }
-            Text("Hold the pointer button to move with the left stick, scroll with the right stick or click.")
-                .font(.callout).foregroundStyle(.secondary)
+            if matchedKeys.isEmpty {
+                Spacer()
+                Text("No matching controls").font(.headline).frame(maxWidth: .infinity)
+                Button("Show all buttons") { query = "" }.frame(maxWidth: .infinity)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    bindingList(Array(matchedKeys.prefix(9)))
+                    if matchedKeys.count > 9 {
+                        bindingList(Array(matchedKeys.dropFirst(9)))
+                    } else {
+                        Card {
+                            Text("Edit a mapping").font(.headline)
+                            Text(
+                                "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
+                            )
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(
+                                horizontal: false, vertical: true)
+                            Button("Show all buttons") { query = "" }
+                        }
+                    }
+                }
+                Text("Choose an action, then click its Mac shortcut to edit it. Changes save automatically.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Spacer(minLength: 0)
         }
     }
@@ -229,42 +267,64 @@ struct PanelView: View {
         Card {
             VStack(spacing: 8) {
                 ForEach(keys) { key in
-                    HStack {
-                        KeyCap(title: key.name, active: service.keys.contains(key))
-                        Spacer()
+                    let action = prefs[key]
+                    HStack(spacing: 6) {
+                        KeyCap(title: key.name, active: service.keys.contains(key)).frame(
+                            width: 72, alignment: .leading)
                         Picker(
                             key.name,
-                            selection: Binding(get: { service.prefs[key] }, set: { service.prefs[key] = $0 })
+                            selection: Binding(
+                                get: { service.prefs[key] },
+                                set: {
+                                    service.prefs[key] = $0
+                                    service.status = ""
+                                })
                         ) {
                             ForEach(PadAction.allCases) { item in Text(item.name).tag(item) }
-                        }.labelsHidden().frame(width: 202).accessibilityLabel(key.name)
+                        }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
+                        Spacer(minLength: 0)
+                        if action.usesShortcut {
+                            let name =
+                                action == .talk
+                                ? voiceShortcut : (service.keymap.shortcut(action, prefs)?.title ?? "Set key")
+                            Button {
+                                service.editing = action
+                            } label: {
+                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                    .minimumScaleFactor(0.70)
+                            }.buttonStyle(.link).help("Edit shortcut for " + action.name).frame(
+                                maxWidth: 88, alignment: .trailing)
+                        } else {
+                            Text(detail(action)).font(.caption).foregroundStyle(.secondary)
+                        }
                     }.frame(height: 26)
                 }
             }
+        }
+    }
+    private func detail(_ action: PadAction) -> String {
+        switch action {
+        case .pointer: return "Sticks"
+        case .click: return "Mouse"
+        case .open: return "Hold 0.8 s"
+        default: return "—"
         }
     }
     private var preferences: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 14) {
                 Card {
-                    Text("Speech Recognition").font(.headline)
-                    Picker("Language", selection: $service.prefs.language) {
-                        ForEach(Dictation.languages, id: \.self) { language in
-                            Text(Dictation.displayName(language)).tag(language)
-                        }
-                    }
-                    Toggle("On-device recognition only", isOn: $service.prefs.offline)
-                    Text(
-                        prefs.offline
-                            ? (service.localSupported
-                                ? "Available offline on this Mac."
-                                : "Offline speech unavailable. Check Dictation settings.")
-                            : "Apple may process audio on its servers."
-                    )
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("Native dictation").font(.headline)
+                    Toggle(
+                        "Bring ChatGPT forward from other apps",
+                        isOn: Binding(get: { prefs.canSummon }, set: { service.prefs.summonForDictation = $0 }))
+                    Text("Turn this off while gaming. The voice button still works in ChatGPT and Sense control.")
+                        .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                     HStack {
-                        Button("Audio input") { Permissions.settings("com.apple.Sound-Settings.extension") }
-                        Button("Dictation") { Permissions.settings("com.apple.Keyboard-Settings.extension") }
+                        Button("Audio input") { Service.settings("com.apple.Sound-Settings.extension") }
+                        Button("Microphone access") {
+                            Service.settings("com.apple.preference.security?Privacy_Microphone")
+                        }
                     }
                 }
                 Card {
@@ -286,23 +346,25 @@ struct PanelView: View {
             Card {
                 Text("App and input").font(.headline)
                 Picker("Open", selection: $service.prefs.openApp) {
-                    ForEach(Preferences.apps, id: \.self) { app in Text(Preferences.appName(app)).tag(app) }
+                    ForEach(prefs.apps, id: \.self) { app in Text(prefs.appName(app)).tag(app) }
                 }
                 Toggle("Enable both ChatGPT apps", isOn: $service.prefs.allowBoth)
                 Text("Turn this off to use only the selected app. Switching apps cancels dictation.")
                     .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Divider()
-                Picker("Send key", selection: $service.prefs.sendKey) {
-                    ForEach(SendKey.allCases, id: \.self) { key in Text(key.rawValue).tag(key) }
+                HStack {
+                    Text("Send key")
+                    Spacer()
+                    Button(service.keymap.shortcut(.send, prefs)?.title ?? "Set key") { service.editing = .send }
                 }
                 Toggle("Require a focused text field", isOn: $service.prefs.checkFocus)
                 Text(
-                    "If ChatGPT misses a focused field, you can turn this off. Check the cursor before you dictate or send."
+                    "Use this check for editing and sending. Dictation can start without clicking the message field first."
                 )
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Divider()
                 Text(
-                    "Dictation uses the local clipboard briefly and restores it after pasting. Each recording lasts up to 55 seconds."
+                    "ChatGPT processes your audio. Sense control does not record, transcribe or paste your speech."
                 )
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             }

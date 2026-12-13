@@ -7,8 +7,8 @@
   <key>CFBundleIdentifier</key><string>com.carlzhangxuan.SenseControl</string>
   <key>CFBundleExecutable</key><string>SenseControl</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.2.0</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIconFile</key><string>SenseControl</string>
@@ -16,8 +16,6 @@
   <key>LSUIElement</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Sense control uses your selected microphone while you dictate or test your voice.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Turn speech into a draft you can review before sending. Recognition stays on this Mac by default.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Read buttons on your paired DualSense controller.</string>
 </dict>
 </plist>

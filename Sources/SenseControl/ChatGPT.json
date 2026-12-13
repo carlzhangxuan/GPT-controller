@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "name": "ChatGPT",
+  "primaryBundle": "com.openai.codex",
+  "classicBundle": "com.openai.chat",
+  "voiceMode": "toggle",
+  "classicVoiceMode": "buttons",
+  "buttons": {
+    "r2": "talk", "cross": "send", "circle": "cancel", "square": "delete",
+    "triangle": "lineBreak", "l1": "undo", "l2": "pointer", "r1": "click",
+    "touch": "open", "up": "up", "down": "down", "left": "left", "right": "right",
+    "l3": "none", "r3": "none", "options": "none", "create": "none"
+  },
+  "shortcuts": {
+    "talk": "Cmd+Shift+D", "send": "Return", "cancel": "Esc",
+    "lineBreak": "Shift+Return", "delete": "Backspace", "undo": "Cmd+Z", "redo": "Cmd+Shift+Z",
+    "left": "Left", "right": "Right", "up": "Up", "down": "Down",
+    "selectAll": "Cmd+A", "copy": "Cmd+C", "paste": "Cmd+V",
+    "home": "Cmd+Left", "end": "Cmd+Right", "newChat": "Cmd+N"
+  },
+  "commands": {
+    "composer.toggleDictation": "talk",
+    "composer.submit": "send",
+    "newThread": "newChat"
+  },
+  "dictationLabels": {
+    "start": ["Dictate","Dictate a message","Start dictation","Dictation","听写","开始听写","语音输入","聽寫","開始聽寫","音声入力","Diktieren","Dicter","Dictar","Dettatura"],
+    "starting": ["Starting dictation; click to cancel","Starting dictation…","正在启动听写…"],
+    "stop": ["Stop dictation","Finish dictation","Stop dictating","停止听写","结束听写","停止聽寫","結束聽寫","停止语音输入","音声入力を停止","Diktat beenden","Arrêter la dictée","Detener dictado"],
+    "cancel": ["Cancel dictation","取消听写","取消聽寫","取消语音输入","音声入力をキャンセル","Diktat abbrechen","Annuler la dictée","Cancelar dictado"],
+    "processing": ["Finishing dictation","Cancel transcription","正在完成听写","取消转写","取消转录"]
+  }
+}

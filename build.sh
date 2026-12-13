@@ -8,6 +8,7 @@ iconset=".build/SenseControl.iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$iconset"
 swift Scripts/Icon.swift "$iconset"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/SenseControl.icns"
+cp -X Sources/SenseControl/ChatGPT.json "$app/Contents/Resources/ChatGPT.json"
 cp -X Assets/Info.plist "$app/Contents/Info.plist"
 cp -X "$bin/SenseControl" "$app/Contents/MacOS/SenseControl"
 # Synced Documents folders can attach Finder metadata while the bundle is being built.

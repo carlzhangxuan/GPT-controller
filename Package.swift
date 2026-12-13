@@ -6,7 +6,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.executable(name: "SenseControl", targets: ["SenseControl"])],
     targets: [
-        .executableTarget(name: "SenseControl"),
-        .testTarget(name: "SenseControlTests", dependencies: ["SenseControl"]),
+        .target(name: "ControllerCore"),
+        .executableTarget(
+            name: "SenseControl", dependencies: ["ControllerCore"], resources: [.copy("ChatGPT.json")]),
+        .testTarget(name: "SenseControlTests", dependencies: ["SenseControl", "ControllerCore"]),
     ]
 )

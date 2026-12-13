@@ -1,15 +1,16 @@
 import Foundation
 import GameController
 
-final class ControllerHub {
-    var onConnection: (String?) -> Void = { _ in }
-    var onButton: (PadKey, Float) -> Void = { _, _ in }
-    var onStick: (Bool, Stick) -> Void = { _, _ in }
+public final class ControllerHub {
+    public init() {}
+    public var onConnection: (String?) -> Void = { _ in }
+    public var onButton: (PadKey, Float) -> Void = { _, _ in }
+    public var onStick: (Bool, Stick) -> Void = { _, _ in }
     private var current: GCController?
     private var observations: [NSObjectProtocol] = []
     private var inputs: [(PadKey, GCControllerButtonInput)] = []
 
-    func start() {
+    public func start() {
         GCController.shouldMonitorBackgroundEvents = true
         let center = Foundation.NotificationCenter.default
         for event in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {

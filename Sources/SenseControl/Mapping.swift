@@ -1,48 +1,5 @@
+import ControllerCore
 import Foundation
-
-enum PadKey: String, Codable, CaseIterable, Identifiable {
-    case r2, cross, circle, square, triangle, l1, l2, r1, touch, up, down, left, right, l3, r3, create, options
-    var id: String { rawValue }
-    var name: String {
-        switch self {
-        case .r2: return "R2"
-        case .cross: return "×"
-        case .circle: return "○"
-        case .square: return "□"
-        case .triangle: return "△"
-        case .l1: return "L1"
-        case .l2: return "L2"
-        case .r1: return "R1"
-        case .touch: return "Touchpad"
-        case .up: return "↑"
-        case .down: return "↓"
-        case .left: return "←"
-        case .right: return "→"
-        case .l3: return "L3"
-        case .r3: return "R3"
-        case .create: return "Create"
-        case .options: return "Options"
-        }
-    }
-    var defaultAction: PadAction {
-        switch self {
-        case .r2: return .talk
-        case .cross: return .send
-        case .circle: return .cancel
-        case .square: return .delete
-        case .triangle: return .lineBreak
-        case .l1: return .undo
-        case .l2: return .pointer
-        case .r1: return .click
-        case .touch: return .open
-        case .up: return .up
-        case .down: return .down
-        case .left: return .left
-        case .right: return .right
-        case .l3, .r3, .create, .options: return .none
-        }
-    }
-}
 
 enum PadAction: String, Codable, CaseIterable, Identifiable {
     case none, talk, send, cancel, lineBreak, delete, undo, redo, pointer, click, open
@@ -51,9 +8,9 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
     var name: String {
         switch self {
         case .none: return "Unassigned"
-        case .talk: return "Hold to talk"
+        case .talk: return "Hold to dictate"
         case .send: return "Send"
-        case .cancel: return "Cancel / Esc"
+        case .cancel: return "Cancel"
         case .lineBreak: return "New line"
         case .delete: return "Backspace"
         case .undo: return "Undo"
@@ -70,7 +27,7 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .paste: return "Paste"
         case .home: return "Start of line"
         case .end: return "End of line"
-        case .newChat: return "New chat ⌘N"
+        case .newChat: return "New chat"
         }
     }
 }
@@ -81,17 +38,19 @@ enum SendKey: String, Codable, CaseIterable {
     case control = "⌃ Return"
 }
 struct Preferences: Equatable, Codable {
-    static let mainApp = "com.openai.codex"
-    static let classicApp = "com.openai.chat"
-    static let apps = [mainApp, classicApp]
-    static func appName(_ id: String) -> String {
-        id == classicApp ? "ChatGPT Classic" : "ChatGPT"
+    var importedProfile: MappingProfile?
+    var profile: MappingProfile { importedProfile ?? .builtIn }
+    var apps: [String] { [profile.primaryBundle, profile.classicBundle] }
+    func appName(_ id: String) -> String {
+        id == profile.classicBundle ? "ChatGPT Classic" : "ChatGPT"
     }
     var enabled = true
-    var language = "en-US"
-    var offline = true
+    // Optional for compatibility with mappings saved before native dictation.
+    var summonForDictation: Bool?
+    var shortcutOverrides: [String: Shortcut]?
+    var canSummon: Bool { summonForDictation ?? true }
     var sendKey = SendKey.enter
-    var openApp = mainApp
+    var openApp = MappingProfile.builtIn.primaryBundle
     var allowBoth = true
     var checkFocus = true
     var pointerSpeed = 920.0
@@ -99,14 +58,14 @@ struct Preferences: Equatable, Codable {
     var invertScroll = false
     var bindings: [String: PadAction] = [:]
     subscript(_ key: PadKey) -> PadAction {
-        get { bindings[key.rawValue] ?? key.defaultAction }
+        get { bindings[key.rawValue] ?? profile.buttons[key.rawValue] ?? .none }
         set { bindings[key.rawValue] = newValue }
     }
     func key(_ action: PadAction) -> String? {
         PadKey.allCases.first { self[$0] == action }?.name
     }
     func permits(_ bundle: String?) -> Bool {
-        guard enabled, let bundle, Self.apps.contains(bundle) else { return false }
+        guard enabled, let bundle, apps.contains(bundle) else { return false }
         return allowBoth || openApp == bundle
     }
     static let storeKey = "SenseControl.Preferences.v1"
@@ -121,53 +80,38 @@ struct Preferences: Equatable, Codable {
     }
 }
 
-// Remember the action at press time, so a remap never turns a release into a different action.
-struct PressTracker {
-    private(set) var held = [PadKey: PadAction]()
-    mutating func change(_ key: PadKey, value: Float, prefs: Preferences) -> (PadAction, Bool)? {
-        let trigger = key == .l2 || key == .r2
-        if let action = held[key] {
-            guard value <= (trigger ? 0.16 : 0.4) else { return nil }
-            held[key] = nil
-            return (action, false)
-        }
-        guard value >= (trigger ? 0.38 : 0.5) else { return nil }
-        let action = prefs[key]
-        held[key] = action
-        return (action, true)
-    }
-}
-
-struct Stick {
-    var x = 0.0, y = 0.0
-    func velocity(deadZone: Double, speed: Double) -> Stick {
-        let r = hypot(x, y)
-        guard r.isFinite, r > deadZone, r > 0, deadZone < 1 else { return Stick() }
-        let amplitude = (min(r, 1) - deadZone) / (1 - deadZone)
-        let factor = (0.12 * amplitude + 0.88 * amplitude * amplitude) * speed / r
-        return Stick(x: x * factor, y: y * factor)
-    }
-}
-
 enum VoicePhase: String {
     case idle = "Ready"
-    case listening = "Listening"
-    case finishing = "Transcribing"
+    case opening = "Opening ChatGPT"
+    case listening = "Dictating in ChatGPT"
+    case finishing = "Finishing dictation"
 }
+
+// One trigger owns one session. A delayed activation may start recording only while that trigger is still held.
 struct VoiceGate {
     private(set) var phase = VoicePhase.idle
     private(set) var owner: PadKey?
     private(set) var generation = 0
     private var nextSend = 0.0
-    mutating func start(_ key: PadKey?) -> Int? {
+    mutating func start(_ key: PadKey) -> Int? {
         guard phase == .idle else { return nil }
         generation += 1
-        phase = .listening
+        phase = .opening
         owner = key
         return generation
     }
-    mutating func release(_ key: PadKey?) -> Bool {
-        guard phase == .listening, key == owner else { return false }
+    mutating func didBegin(_ token: Int) -> Bool {
+        guard active(token), phase == .opening else { return false }
+        phase = .listening
+        return true
+    }
+    mutating func release(_ key: PadKey) -> Bool {
+        guard owner == key else { return false }
+        if phase == .opening {
+            reset()
+            return false
+        }
+        guard phase == .listening else { return false }
         phase = .finishing
         return true
     }
@@ -176,7 +120,7 @@ struct VoiceGate {
         phase = .idle
         owner = nil
     }
-    mutating func lockAfterPaste(now: Double) { nextSend = now + 0.45 }
+    mutating func lockAfterDictation(now: Double) { nextSend = now + 0.4 }
     mutating func allowSend(now: Double) -> Bool {
         guard phase == .idle, now >= nextSend else { return false }
         nextSend = now + 0.65

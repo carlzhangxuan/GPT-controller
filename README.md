@@ -1,12 +1,12 @@
 # Sense control
 
-Use a PS5 DualSense controller to dictate into ChatGPT on macOS. Hold **R2** to talk, release to insert a draft, then press **×** when you want to send it. The app lives in the menu bar and follows the Mac’s appearance and accent color.
+Control ChatGPT’s built-in dictation with a DualSense on macOS. Hold **R2** to start dictating, release to finish, then press **×** to send the draft after you review it. A Swift menu bar app handles the controller. A [JSON profile](Sources/SenseControl/ChatGPT.json) maps its buttons to ChatGPT commands.
 
-![Sense control in dark mode with the R2 trigger highlighted](Assets/Overview.png)
+![Overview with the default voice trigger and Mac shortcut](Assets/Overview.png)
 
 ## Build and run
 
-You need macOS 14 or later, Xcode 15 or later with its command-line tools, and a ChatGPT desktop app. The Swift package uses Apple frameworks and has no external dependencies. It works through the desktop app’s text field, so you do not need an API key.
+You need macOS 14 or later, Xcode 15 or later with its command-line tools, and a ChatGPT desktop app. The Swift package uses Apple frameworks and has no external dependencies.
 
 ```sh
 git clone https://github.com/carlzhangxuan/GPT-controller.git
@@ -16,51 +16,71 @@ swift test
 open "dist/Sense control.app"
 ```
 
-Launch the app bundle so macOS can find the microphone and speech permission descriptions. If you want to keep the app in Applications, move it there **before** granting permissions. Closing the window leaves the service running. Use the controller icon in the menu bar to reopen it, pause the controls, or quit.
+The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own signing identity. The script does not notarize the app. Choose a permanent location for the app before granting Accessibility. Local rebuilds can require fresh permission. If macOS lists an older build as enabled but Overview still says **Open Settings**, remove the old entry in System Settings → Privacy & Security → Accessibility and add the current app.
 
-The build script signs the app locally by default. Rebuilding may require you to grant permissions again. To use a local signing identity, set `CODE_SIGN_IDENTITY` when you run the script. The script does not notarize the app.
+## First use
 
-## Connect and try it
+1. Connect your controller using a USB data cable. For Bluetooth, unplug it and turn it off, then hold **Create + PS** until the lights flash. Select **DualSense Wireless Controller** in System Settings → Bluetooth. [Apple’s pairing guide](https://support.apple.com/en-us/111100) shows the buttons.
+2. In Sense control → **Overview**, confirm that the controller is connected and enable **Accessibility**. This lets the app operate the ChatGPT controls and post keyboard and pointer events.
+3. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
+4. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
-1. **Connect the controller.** Use a USB data cable, or disconnect the cable and turn the controller off. Hold **Create + PS** until the lights flash, then select **DualSense Wireless Controller** in System Settings → Bluetooth. [Apple’s pairing guide](https://support.apple.com/en-us/111100) shows where to find the buttons.
-2. **Check Overview.** The diagram highlights the buttons and sticks as you use them. Only one DualSense is active at a time. If it disconnects, the app cancels dictation and waits for a controller to reconnect.
-3. **Choose a microphone.** Sense control uses the Mac’s current audio input. Select a USB microphone, headset, or built-in Mac microphone under System Settings → Sound → Input. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) explains why the controller’s built-in microphone is unavailable on macOS.
-4. **Allow Microphone and Speech Recognition.** In Overview, click **Allow** next to each. The default language is English (US). For Chinese, choose **Settings → Language → Mandarin (Simplified)**. Available offline languages depend on the Mac. If necessary, check the dictation languages in System Settings → Keyboard.
-5. **Try it privately.** Keep Overview in front. Hold R2, speak, then release. You can also click **Start mic test** and **Stop mic test**. The preview stays in this panel and the send button is inactive here.
-6. **Enable Accessibility** using **Open Settings** in Overview. This lets Sense control check the focused field, paste text, press keys, and move the pointer. In ChatGPT, click the message field and hold R2. Start speaking when **Listening** appears. Release, review the text in the field and press × to send.
+Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls or switch off **Settings → Bring ChatGPT forward from other apps**. With that option off, dictation still works from Sense control and ChatGPT. The long-press shortcut to open ChatGPT can be unassigned separately.
 
-## Default controls
+## Default mapping
 
-| Control | Action |
+| Controller | Action | Default Mac input |
+| --- | --- | --- |
+| R2 | Start dictation on press, stop on release | ⇧⌘D twice, once per edge |
+| × | Send | Return |
+| ○ | Cancel the current recording, or escape | Cancel dictation or Esc |
+| □ | Backspace | Delete |
+| △ | New line | Shift + Return |
+| L1 | Undo | ⌘Z |
+| D-pad | Move text cursor | Arrow keys |
+| L2 + left stick | Move the pointer | Mouse movement |
+| L2 + right stick | Scroll vertically | Scroll wheel |
+| L2 + R1 | Click inside ChatGPT | Left mouse button |
+| Touchpad button | Hold for 0.8 seconds to open the selected app | App activation |
+| L3, R3, Create, Options | Unassigned | — |
+
+![Search and edit controller actions, shortcuts and profiles](Assets/Mapping.png)
+
+## When ChatGPT changes its shortcuts
+
+**Start with Mapping → Rescan ChatGPT.** Sense control checks the local keyboard overrides at `$CODEX_HOME/keybindings.json`, defaulting to `~/.codex/keybindings.json`, on launch, on rescan and before primary-app dictation. The current profile recognizes overrides for dictation, submit and new chat. It uses the first supported shortcut for each known command. This is a best-effort lookup of a [desktop app settings format](https://github.com/openai/codex/issues/27835) that may change. A missing override file means the profile defaults are used. Rescan cannot infer a new built-in shortcut from a future ChatGPT release.
+
+- **Change the voice button** in Overview. Selecting another button swaps its action with the previous voice button.
+- **Find any binding** in Mapping by typing a button name, action or shortcut, such as `R2`, `voice`, `Send` or `Cmd+Shift+D`. Pick an action from the menu. Click the shortcut on the right to record a replacement or choose its modifiers and key. The editor only listens for keys within Sense control while recording a shortcut.
+- **Match the dictation command** to ChatGPT’s **Toggle composer inline dictation** shortcut. A live voice conversation, meeting recording and a combined transcription-and-send command have different behavior. Keep the send shortcut separate.
+- **Resolve conflicts** using the priority order of manual override, detected shortcut, then profile default. **Use automatic** removes one manual override. **Restore defaults** clears local button and shortcut overrides while keeping the selected profile. These settings do not modify ChatGPT.
+
+## Update a profile without rebuilding
+
+Use **Mapping → Profile → Export JSON**, edit the exported file, then choose **Import JSON**. The app validates the file and applies a snapshot immediately. Import the file again to pick up subsequent edits. Local overrides stay in place during import. **Use built-in profile** returns to the bundled defaults. Only import profiles you trust. They can change the keyboard actions sent to ChatGPT.
+
+The [bundled profile](Sources/SenseControl/ChatGPT.json) includes all 17 controller bindings, Mac shortcuts, target app identifiers, command IDs and optional localized button labels. Keep the full document when editing it. These excerpts illustrate the fields to change.
+
+| If this changes | Edit this profile field |
 | --- | --- |
-| R2 | Hold to dictate. Release to insert the draft. |
-| × (cross) | Send with Return. You can choose ⌘ Return or ⌃ Return in Settings. |
-| ○ (circle) | Cancel dictation or transcription. Otherwise press Esc. |
-| □ (square) | Backspace |
-| △ (triangle) | New line with Shift + Return |
-| L1 | Undo |
-| D-pad | Move the text cursor |
-| L2 + left stick | Move the mouse pointer |
-| L2 + right stick | Scroll vertically |
-| L2 + R1 | Left-click inside the active ChatGPT app |
-| Touchpad button | Hold for 0.8 seconds to open the selected ChatGPT app from anywhere |
-| L3, R3, Create, Options | Unassigned |
+| Default shortcut for dictation | `shortcuts.talk`, for example `Ctrl+Option+G` |
+| ChatGPT command ID for voice input | The key paired with `"talk"` in `commands` |
+| Dictation trigger behavior | `voiceMode` or `classicVoiceMode` |
+| Button layout | `buttons`, for example `"r2": "talk"` |
+| Accessibility button names | The relevant array in `dictationLabels` |
 
-Choose **Mapping** to change any of the 17 bindings. Changes are saved automatically. **Restore defaults** resets the buttons and preserves your speech and pointer settings. You can adjust pointer speed, center dead zone and scroll direction in **Settings**. If the touchpad interferes with games, unassign it or pause controls from the menu bar.
+The **toggle** mode taps the mapped shortcut on press and release. **hold** sends key-down on press and key-up on release. **buttons** looks for labeled dictation controls through Accessibility. ChatGPT Classic defaults to buttons because its shortcuts can differ. A custom dictation shortcut can override buttons mode. If a version exposes neither recognizable controls nor an applicable shortcut, update the profile or choose a working shortcut.
 
-![Default bindings in the Mapping tab](Assets/Mapping.png)
+## Privacy and operation
 
-## Focus and privacy
+ChatGPT records and processes the audio under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Sense control does not record audio, read the transcript, use Apple Speech or paste a locally generated draft. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
-- Keyboard actions target the foreground ChatGPT desktop app. The two profiles are ChatGPT (`com.openai.codex`) and ChatGPT Classic (`com.openai.chat`). In Settings, select the app to open and optionally restrict input to that app. Browser tabs are outside the target list.
-- Focus the intended message field before using the controls. A focused text field can also be a search box or another editor. If your app does not expose its editor to macOS Accessibility, you can turn off **Require a focused text field**. With this check off, verify the active window and cursor carefully.
-- Switching apps cancels dictation. The app checks the focused window and field again before pasting. Sending is disabled while listening, while transcribing and briefly after pasting. The app requests the paste and Return key events but cannot confirm that ChatGPT accepted them.
-- **On-device recognition only** is on by default. If the language is unavailable offline, change the language or enable its dictation resources. Turning the option off allows Apple to process audio online. See [Apple’s on-device recognition documentation](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition).
-- Each recording lasts up to 55 seconds. If the final transcript takes more than four seconds after release, the latest available partial text is used. Check the draft before sending. Sense control does not write recordings or transcripts to disk.
-- Draft insertion briefly uses the local clipboard and restores the previous contents unless another copy occurred. Clipboard managers may still see the draft. If the clipboard is marked concealed, is larger than 8 MiB or cannot be backed up, automatic insertion is skipped. Copy the text from Overview instead.
+Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
 
-## Development
+## Architecture
 
-Open `Package.swift` in Xcode. The app uses SwiftUI and AppKit for the controls, GameController for background input, AVFoundation and Speech for dictation, and Accessibility and Core Graphics for focused keyboard and mouse events.
+- [ControllerCore](Sources/ControllerCore) is an independent Swift target. It uses GameController, normalizes button edges, tracks each held action and computes stick velocity. It has no ChatGPT identifiers or keyboard shortcuts.
+- [Profile.swift](Sources/SenseControl/Profile.swift) and [Shortcuts.swift](Sources/SenseControl/Shortcuts.swift) validate the mapping and resolve overrides. Changes to shortcuts or button assignments only require a mapping update.
+- [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
 
-Run `swift test` to check mappings, virtual controller input, voice cancellation, send timing, targeting, stick response and clipboard restoration. These tests use an isolated pasteboard and do not record audio or send ChatGPT messages. To check a new build manually, try the mic test, cancel a recording with ○, and confirm that switching apps mid-recording leaves the destination unchanged.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution and dictation transitions. Tests use simulated inputs and never send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft.

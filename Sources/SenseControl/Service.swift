@@ -1,5 +1,5 @@
 import AppKit
-import Speech
+import ControllerCore
 import SwiftUI
 
 final class Service: ObservableObject {
@@ -11,66 +11,55 @@ final class Service: ObservableObject {
             updateIcon()
         }
     }
-    @Published var permissions = Permissions()
-    @Published var microphone = Microphone.defaultName()
-    @Published var localSupported = false
+    @Published var access = AXIsProcessTrusted()
+    @Published var keymap = ChatKeymap()
     @Published var controller: String?
     @Published var keys: Set<PadKey> = []
     @Published var lastKey: PadKey?
-    @Published var preview = ""
     @Published var status = ""
     @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
     @Published var tab = 0
     @Published var left = Stick()
     @Published var right = Stick()
+    @Published var editing: PadAction?
     var updateIcon: () -> Void = {}
     private let hub = ControllerHub()
-    private let voice = Dictation()
     private let pointer = Pointer()
-    private lazy var insertion = TextInsertion()
     private var gate = VoiceGate()
-    private var pressed = PressTracker()
-    private var target: FocusTarget?
-    private var observer: NSObjectProtocol?
-    private var suspendObservers: [NSObjectProtocol] = []
-    private var limit: DispatchWorkItem?
+    private var pressed = PressTracker<PadAction>()
+    private var composer: Composer?
+    private var recordingSince: Double = 0
+    private var observers: [NSObjectProtocol] = []
     private var summon: DispatchWorkItem?
     private var pointerKey: PadKey?
-    private var previewing = false
     private var lastStickUpdate = [Bool: Double]()
     private lazy var hud = Feedback()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start() {
+        keymap = ChatKeymap.load(profile: prefs.profile)
         refresh()
-        voice.onPartial = { [weak self] text in
-            guard let self, self.phase != .idle else { return }
-            if self.previewing {
-                self.preview = text
-            } else {
-                self.hud.show(self.phase.rawValue, detail: String(text.suffix(46)), live: true)
-            }
-        }
-        voice.onResult = { [weak self] token, result in self?.receive(token: token, result: result) }
         pointer.validate = { [weak self] pid in self?.activePID == pid && AXIsProcessTrusted() }
-        observer = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            guard let self else { return }
-            self.pointer.stop()
-            self.pointerKey = nil
-            if self.phase != .idle {
-                let newPid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                    .processIdentifier
-                let expected = self.previewing ? getpid() : self.target?.pid
-                if newPid != expected { self.cancel("App changed. Recording canceled.") }
-            }
-        }
+        let center = NSWorkspace.shared.notificationCenter
+        observers.append(
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main)
+            {
+                [weak self] note in
+                guard let self else { return }
+                self.pointer.stop()
+                self.pointerKey = nil
+                let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if let composer = self.composer, let next, next.processIdentifier != composer.pid,
+                    !composer.app.isActive
+                {
+                    self.interrupt()
+                }
+            })
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            suspendObservers.append(
-                NSWorkspace.shared.notificationCenter.addObserver(
-                    forName: event, object: nil, queue: .main
-                ) { [weak self] _ in self?.resetInput() })
+            observers.append(
+                center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                    self?.resetInput()
+                })
         }
         hub.onConnection = { [weak self] name in
             guard let self else { return }
@@ -94,15 +83,33 @@ final class Service: ObservableObject {
         hub.start()
     }
     func refresh() {
-        let live = Permissions()
-        if live != permissions { permissions = live }
-        let mic = Microphone.defaultName()
-        if mic != microphone { microphone = mic }
-        let local = Dictation.recognizer(for: prefs.language)?.supportsOnDeviceRecognition ?? false
-        if localSupported != local { localSupported = local }
+        let live = AXIsProcessTrusted()
+        if access != live {
+            access = live
+            status = ""
+        }
     }
-    func request(_ index: Int) {
-        Permissions.request(index) { [weak self] in self?.refresh() }
+    func rescan() {
+        keymap = ChatKeymap.load(profile: prefs.profile)
+        if keymap.readError {
+            status = "Could not read ChatGPT shortcuts. Check Mapping."
+        } else if prefs.shortcutOverrides?[PadAction.talk.rawValue] != nil {
+            status = "Rescanned. Your custom shortcut is still active."
+        } else if keymap.unavailable.contains(.talk) {
+            status = "Dictation shortcut unavailable. Using the Dictate button."
+        } else if keymap.overrides[.talk] != nil {
+            status = "Found the ChatGPT dictation shortcut."
+        } else {
+            status = "No voice override found. Using ChatGPT defaults."
+        }
+    }
+    func openAccessibility() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        _ = AXIsProcessTrustedWithOptions(opts as CFDictionary)
+        Self.settings("com.apple.preference.security?Privacy_Accessibility")
+    }
+    static func settings(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:" + pane) { NSWorkspace.shared.open(url) }
     }
     private var activePID: pid_t? {
         guard let app = NSWorkspace.shared.frontmostApplication, prefs.permits(app.bundleIdentifier) else {
@@ -110,9 +117,9 @@ final class Service: ObservableObject {
         }
         return app.processIdentifier
     }
-    func resetInput() {
-        if phase != .idle { cancel("Recording canceled.") }
-        pressed = PressTracker()
+    private func resetInput() {
+        interrupt()
+        pressed = PressTracker<PadAction>()
         keys = []
         lastKey = nil
         pointerKey = nil
@@ -125,12 +132,10 @@ final class Service: ObservableObject {
     }
     func stop() {
         resetInput()
-        insertion.restore()
-        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        for item in suspendObservers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
+        for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
     private func button(_ key: PadKey, _ value: Float) {
-        guard let (action, down) = pressed.change(key, value: value, prefs: prefs) else { return }
+        guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
         if !down {
@@ -142,9 +147,9 @@ final class Service: ObservableObject {
             }
             return
         }
-        guard prefs.enabled, action != .none else { return }
+        guard prefs.enabled, action != .none, editing == nil else { return }
         if action == .cancel && phase != .idle {
-            cancel("Recording canceled.")
+            interrupt()
             return
         }
         guard phase == .idle else { return }
@@ -158,9 +163,8 @@ final class Service: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
             return
         }
-        // The dashboard is a safe place to practice. Never synthesize keystrokes here.
-        if NSApp.isActive && NSApp.keyWindow != nil {
-            if action == .talk && tab == 0 && permissions.ready { begin(key: key, target: nil) }
+        if action == .talk {
+            begin(key)
             return
         }
         guard let pid = activePID else { return }
@@ -178,113 +182,160 @@ final class Service: ObservableObject {
             return
         }
         let strict = prefs.checkFocus && action != .newChat && action != .cancel
-        guard let focus = FocusTarget.capture(pid: pid, strict: strict) else {
+        guard FocusTarget.acceptsInput(pid: pid, strict: strict) else {
             report("Click the ChatGPT message field first.")
             return
         }
-        if action == .talk {
-            begin(key: key, target: focus)
+        let map =
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == prefs.profile.classicBundle
+            ? ChatKeymap() : keymap
+        guard let stroke = map.shortcut(action, prefs)?.stroke else {
+            report("Set a shortcut in Mapping.")
             return
         }
-        if action == .send && !gate.allowSend(now: now) { return }
-        if let stroke = KeyStroke.stroke(action, send: prefs.sendKey) { stroke.post(to: pid) }
+        if action == .send {
+            guard gate.allowSend(now: now) else { return }
+            if let front = NSWorkspace.shared.frontmostApplication,
+                Composer(front, prefs: prefs, map: map).inspect().busy
+            {
+                report("Wait for ChatGPT to finish dictation.")
+                return
+            }
+        }
+        stroke.post(to: pid)
     }
-    func openGPT() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: prefs.openApp) else {
-            report("Could not find " + Preferences.appName(prefs.openApp))
+    func openGPT() { launch(prefs.openApp, token: nil) }
+    private func launch(_ bundle: String, token: Int?) {
+        guard prefs.apps.contains(bundle),
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
+        else {
+            resetVoice()
+            report("Could not find " + prefs.appName(bundle))
             return
         }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) {
-            [weak self] _, error in
-            if error != nil { DispatchQueue.main.async { self?.report("Could not open ChatGPT.") } }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] app, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let token, !self.gate.active(token) { return }
+                guard let app, error == nil, app.bundleIdentifier == bundle else {
+                    self.resetVoice()
+                    self.report("Could not open ChatGPT.")
+                    return
+                }
+                if let token { self.activate(app, token: token, attempt: 0) }
+            }
         }
     }
-    func testVoice() {
-        if phase == .idle { begin(key: nil, target: nil) } else if previewing { release(gate.owner) }
-    }
-    func stopPreview() {
-        if previewing { cancel("Mic test stopped.") }
-    }
-    private func begin(key: PadKey?, target: FocusTarget?) {
+    private func begin(_ key: PadKey) {
+        let front = NSWorkspace.shared.frontmostApplication
+        let permitted = prefs.permits(front?.bundleIdentifier)
+        guard permitted || prefs.canSummon || NSApp.isActive else { return }
+        guard AXIsProcessTrusted() else {
+            report("Enable Accessibility for Sense control.")
+            return
+        }
         guard let token = gate.start(key) else { return }
         pointer.stop()
-        self.target = target
-        previewing = target == nil
-        preview = ""
         phase = gate.phase
-        status = "Starting microphone…"
-        do { try voice.begin(token: token, prefs: prefs) } catch let VoiceIssue.reason(message) {
-            cancel(message)
-            return
-        } catch {
-            cancel("Could not start dictation.")
-            return
+        status = ""
+        if permitted, let front {
+            activate(front, token: token, attempt: 0)
+        } else {
+            launch(prefs.openApp, token: token)
         }
-        status = "Listening…"
-        if !previewing { hud.show("Listening", detail: "Release \(key?.name ?? "") to finish", live: true) }
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.gate.active(token) else { return }
-            self.release(key)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self, self.gate.active(token), self.phase == .opening else { return }
+            self.resetVoice()
+            self.report("Open a ChatGPT chat and hold the button again.")
         }
-        limit = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 55, execute: item)
     }
-    private func release(_ key: PadKey?) {
-        guard gate.release(key) else { return }
-        limit?.cancel()
+    private func activate(_ app: NSRunningApplication, token: Int, attempt: Int) {
+        guard gate.active(token), gate.phase == .opening else { return }
+        guard !app.isTerminated, prefs.permits(app.bundleIdentifier) else {
+            resetVoice()
+            return
+        }
+        guard activePID == app.processIdentifier, app.isActive, Composer.hasWindow(app) else {
+            if attempt < 55 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                    self?.activate(app, token: token, attempt: attempt + 1)
+                }
+            }
+            return
+        }
+        let modern = app.bundleIdentifier == prefs.profile.primaryBundle
+        if modern { keymap = ChatKeymap.load(profile: prefs.profile) }
+        let composer = Composer(app, prefs: prefs, map: modern ? keymap : ChatKeymap())
+        guard composer.start() else {
+            resetVoice()
+            report("Check the ChatGPT Dictate button and shortcut.")
+            return
+        }
+        self.composer = composer
+        recordingSince = now
+        _ = gate.didBegin(token)
         phase = gate.phase
-        status = "Transcribing…"
-        if !previewing { hud.show("Transcribing", detail: "Please wait", live: true) }
-        voice.end()
     }
-    private func receive(token: Int, result: Result<String, VoiceIssue>) {
-        guard gate.active(token) else { return }
-        limit?.cancel()
-        gate.reset()
-        phase = .idle
-        defer {
-            target = nil
-            previewing = false
+    private func release(_ key: PadKey) {
+        guard gate.release(key) else {
+            phase = gate.phase
+            return
         }
-        switch result {
-        case .failure(.reason(let why)): report(why)
-        case .success(let text):
-            if previewing {
-                preview = text
-                status = ""
-                return
+        phase = gate.phase
+        let token = gate.generation
+        // Give a newly opened composer a moment to replace the start button on a very short tap.
+        let delay = composer?.isHold == true ? 0 : max(0, 0.20 - (now - recordingSince))
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.finish(token, attempt: 0)
             }
-            guard let target, activePID == target.pid, AXIsProcessTrusted(),
-                target.matches(.capture(pid: target.pid, strict: prefs.checkFocus))
-            else {
-                report("Focus changed. Nothing was pasted.")
-                return
-            }
-            guard insertion.insert(text, at: target, strict: prefs.checkFocus) else {
-                preview = text
-                report("Paste failed. Copy the text from Sense control.")
-                return
-            }
-            gate.lockAfterPaste(now: now)
-            let hint =
-                prefs.key(.send).map { "Review your draft, then press \($0) to send" }
-                ?? "Review the text in the message field"
-            status = ""
-            hud.show("Draft ready", detail: hint)
+        } else {
+            finish(token, attempt: 0)
         }
     }
-    func cancel(_ message: String) {
-        limit?.cancel()
+    private func finish(_ token: Int, attempt: Int) {
+        guard gate.active(token), phase == .finishing, let composer else { return }
+        guard let ok = composer.finish(cancel: false, retryStarting: attempt < 7) else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
+                self?.finish(token, attempt: attempt + 1)
+            }
+            return
+        }
+        // Never toggle twice. A separate press of Send is required after the composer returns to idle.
+        self.composer = nil
+        if !ok {
+            resetVoice()
+            report("Check ChatGPT and stop dictation manually.")
+            return
+        }
+        waitForDraft(composer, token: token, attempt: 0)
+    }
+    private func waitForDraft(_ composer: Composer, token: Int, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self, self.gate.active(token), self.phase == .finishing else { return }
+            if attempt < 36, composer.app.isActive, composer.inspect().busy {
+                self.waitForDraft(composer, token: token, attempt: attempt + 1)
+            } else {
+                self.resetVoice()
+            }
+        }
+    }
+    private func interrupt() {
+        if let composer, composer.finish(cancel: true) == false {
+            report("Check the dictation controls in ChatGPT.")
+        }
+        resetVoice()
+    }
+    private func resetVoice() {
+        if phase == .listening || phase == .finishing { gate.lockAfterDictation(now: now) }
         gate.reset()
-        voice.cancel()
+        composer = nil
         phase = .idle
-        target = nil
-        preview = ""
-        report(message)
-        previewing = false
     }
     private func report(_ message: String) {
         status = message
-        if !previewing && !NSApp.isActive { hud.show(message) }
+        if !NSApp.isActive { hud.show(message) }
     }
 }
