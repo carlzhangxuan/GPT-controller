@@ -1,0 +1,386 @@
+[
+  {
+    "edition": "regular",
+    "code": "00",
+    "name": "White",
+    "rgb": "EEF0FA",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-white-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-White01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "01",
+    "name": "Midnight Black",
+    "rgb": "33343C",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-midnight-black-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-MidnightBlack01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "02",
+    "name": "Cosmic Red",
+    "rgb": "C11F41",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-cosmic-red-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-CosmicRed01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "03",
+    "name": "Nova Pink",
+    "rgb": "FF377E",
+    "page": "https://www.playstation.com/en-gb/accessories/dualsense-wireless-controller/#:~:text=Nova%20Pink",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-NovaPink01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "04",
+    "name": "Galactic Purple",
+    "rgb": "713FCC",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-galactic-purple-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-GalaticPurple01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "05",
+    "name": "Starlight Blue",
+    "rgb": "48BDFA",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-starlight-blue-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-StarlightBlue01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "06",
+    "name": "Grey Camouflage",
+    "rgb": "85878B",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-gray-camouflage-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-GrayCamo01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "07",
+    "name": "Volcanic Red",
+    "rgb": "E32625",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-volcanic-red",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/dualsense-volcanic-red-screenshot-01-en-04sep23?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "08",
+    "name": "Sterling Silver",
+    "rgb": "B7BEC6",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-sterling-silver",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-SterlingSilver01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "09",
+    "name": "Cobalt Blue",
+    "rgb": "3256D4",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-cobalt-blue",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-CobaltBlue01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "10",
+    "name": "Chroma Teal",
+    "rgb": "26A798",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-chroma-teal-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-ChromaTeal01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "11",
+    "name": "Chroma Indigo",
+    "rgb": "554CE2",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-chroma-indigo-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-ChromaIndigo01-16x9-01-28feb26$en?$800px$"
+  },
+  {
+    "edition": "regular",
+    "code": "12",
+    "name": "Chroma Pearl",
+    "rgb": "FBECEC",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-chroma-pearl-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-ChromaPearl01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "13",
+    "name": "Techno Red",
+    "rgb": "FF1326",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-techno-red-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-TechnoRed01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "14",
+    "name": "Remix Green",
+    "rgb": "63FF56",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-remix-green-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-RemixGreen01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": "15",
+    "name": "Rhythm Blue",
+    "rgb": "265CFF",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-rhythm-blue-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-RythymBlue01-16x9-01-28feb26$en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": null,
+    "name": "Flare Orange",
+    "rgb": "FF662B",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-flare-orange-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE-FLARE-ORANGE-PR-01-16x9-01-09jul26-_en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": null,
+    "name": "Graphite Gray",
+    "rgb": "57585E",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-graphite-gray-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE-GRAPHITE-GREY-PR-01-16x9-01-09jul26-_en?$800px--t$"
+  },
+  {
+    "edition": "regular",
+    "code": null,
+    "name": "Emerald Green",
+    "rgb": "20BB78",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-wireless-controller-emerald-green-for-ps5-pc-mac-mobile",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE-EMERALD-GREEN-PR-01-16x9-01-09jul26-_en?$800px--t$"
+  },
+  {
+    "edition": "special",
+    "code": "30",
+    "name": "30th Anniversary",
+    "rgb": "B6B4AD",
+    "page": "https://www.playstation.com/en-us/30th-anniversary-collection/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/30th-dualsense-controller-image-block-02-en-11sep24"
+  },
+  {
+    "edition": "special",
+    "code": "Z1",
+    "name": "God of War Ragnarök",
+    "rgb": "648FAF",
+    "page": "https://blog.ja.playstation.com/2022/09/27/20220927-gowragnarok/",
+    "image": "https://blog.ja.playstation.com/tachyon/sites/7/2022/09/5a6e32fabc7c5f0ab8f3968e0d38f517d537ca70.jpg"
+  },
+  {
+    "edition": "special",
+    "code": "Z2",
+    "name": "Marvel’s Spider-Man 2",
+    "rgb": "A0111D",
+    "page": "https://www.playstation.com/en-us/games/marvels-spider-man-2/limited-editions/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/spider-man-2-limited-edition-dualsense-image-block-01-en-25jul23"
+  },
+  {
+    "edition": "special",
+    "code": "Z3",
+    "name": "Astro Bot",
+    "rgb": "E5EFF3",
+    "page": "https://blog.playstation.com/2024/07/29/first-look-astro-bot-limited-edition-dualsense-wireless-controller/",
+    "image": "https://blog.playstation.com/tachyon/2024/07/a1b0ecbf0c9e33cfaf1fe1206b1e544ad6e1428c.jpeg"
+  },
+  {
+    "edition": "special",
+    "code": "Z4",
+    "name": "Fortnite",
+    "rgb": "478EFA",
+    "page": "https://blog.playstation.com/2024/09/24/introducing-dualsense-wireless-controller-fortnite-limited-edition/",
+    "image": "https://blog.playstation.com/tachyon/2024/09/968c128fe986ec4daf80c3c4e00d9ba9e5368a61.jpg"
+  },
+  {
+    "edition": "special",
+    "code": "Z5",
+    "name": "Monster Hunter Wilds",
+    "rgb": "AD2931",
+    "page": "https://blog.ja.playstation.com/2024/10/23/20241023-ps5/",
+    "image": "https://blog.ja.playstation.com/tachyon/sites/7/2024/10/93935415c907b39ff4e2944a445484ad19d3e50f.png"
+  },
+  {
+    "edition": "special",
+    "code": "Z6",
+    "name": "The Last of Us",
+    "rgb": "48474A",
+    "page": "https://blog.playstation.com/2025/03/06/first-look-at-the-dualsense-wireless-controller-the-last-of-us-limited-edition/",
+    "image": "https://blog.playstation.com/tachyon/2025/03/347c097aca931d60f3998431277bea9a065b7aaf.jpg"
+  },
+  {
+    "edition": "special",
+    "code": "Z7",
+    "name": "Ghost of Yōtei Gold",
+    "rgb": "CFA758",
+    "page": "https://www.playstation.com/en-gb/ps5/ghost-of-yotei-limited-edition-ps5-bundle-and-accessories/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/ghost-of-yotei-controllers-dualsense-gold-image-02-en-08sep25"
+  },
+  {
+    "edition": "special",
+    "code": "Z8",
+    "name": "Ghost of Yōtei Black",
+    "rgb": "282A30",
+    "page": "https://www.playstation.com/en-gb/ps5/ghost-of-yotei-limited-edition-ps5-bundle-and-accessories/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/Ghost-of-Yotei-LE-controller-black-image-block-01-03jul25"
+  },
+  {
+    "edition": "special",
+    "code": "ZA",
+    "name": "God of War 20th Anniversary",
+    "rgb": "EFEFF2",
+    "page": "https://www.playstation.com/en-gb/accessories/dualsense-wireless-controller/while-stocks-last/product/god-of-war-20th-anniversary-limited-edition/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/god-of-war-controller-foreground-image-block-01-en-15may25"
+  },
+  {
+    "edition": "special",
+    "code": "ZB",
+    "name": "Icon Blue",
+    "rgb": "394FF5",
+    "page": "https://www.playstation.com/en-gb/accessories/dualsense-wireless-controller/buy-now/product/icon-blue-special-edition/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE_LE_ICON_BLUE_PR_01_RGB-16x9-01-17aug26en"
+  },
+  {
+    "edition": "special",
+    "code": "ZC",
+    "name": "Astro Bot Joyful",
+    "rgb": "DAF3FF",
+    "page": "https://www.playstation.com/en-us/games/astro-bot/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/astro-bot-controller-image-block-01-en-02set25"
+  },
+  {
+    "edition": "special",
+    "code": "ZD",
+    "name": "Marathon",
+    "rgb": "DADBDC",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/Marathon-LE-DualSense-image-block-02-en-12jan26"
+  },
+  {
+    "edition": "special",
+    "code": "ZE",
+    "name": "Genshin Impact",
+    "rgb": "F3E1DB",
+    "page": "https://blog.playstation.com/2025/12/01/step-into-a-new-adventure-with-the-upcoming-dualsense-wireless-controller-genshin-impact-limited-edition",
+    "image": "https://blog.playstation.com/tachyon/2025/12/e21ee2ad4224a4aa5b5fd47c3f57fec4de72ee01.jpg"
+  },
+  {
+    "edition": "special",
+    "code": "ZF",
+    "name": "007 First Light",
+    "rgb": "EFC16A",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/007-First-Light-LE-DualSense-image-block-01-en-02apr26"
+  },
+  {
+    "edition": "special",
+    "code": "ZH",
+    "name": "Grand Theft Auto VI Black",
+    "rgb": "24222C",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/GTAVI-Black-DualSense-LE-image-block-01-en-26aug26"
+  },
+  {
+    "edition": "special",
+    "code": "ZI",
+    "name": "Grand Theft Auto VI White",
+    "rgb": "F5F1EE",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/GTAVI-White-DualSense-LE-image-block-01-en-26aug26"
+  },
+  {
+    "edition": "special",
+    "code": "ZJ",
+    "name": "Marvel’s Wolverine Battle Yellow",
+    "rgb": "F9B824",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE-LE-MWOLVERINE-PR-01-YELL-4x3-01-06jul26-en"
+  },
+  {
+    "edition": "special",
+    "code": "ZK",
+    "name": "Marvel’s Wolverine Adamantium",
+    "rgb": "ABB4CC",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/DUALSENSE-LE-MWOLVERINE-PR-4x3-01-06jul26-en"
+  },
+  {
+    "edition": "special",
+    "code": "ZM",
+    "name": "Gran Turismo",
+    "rgb": "333541",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/Gran-tursimo30th-LE-DualSense-image-block-01-en-02oct26"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "LISA",
+    "rgb": "EFABD4",
+    "page": "https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/Lisa-dualsense-controller-direct-offset-01-en-05oct26"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "Final Fantasy XVI",
+    "rgb": "282B30",
+    "page": "https://blog.ja.playstation.com/2023/04/27/20230427-ff16/",
+    "image": "https://blog.ja.playstation.com/tachyon/sites/7/2023/04/21a1aeda1119f9934cd18ca218effb9fb7dc6330.jpg"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "LeBron James",
+    "rgb": "232433",
+    "page": "https://blog.playstation.com/2023/06/26/lebron-james-limited-edition-ps5-accessories-launch-in-select-markets-on-july-27/",
+    "image": "https://blog.playstation.com/tachyon/2023/06/970d0904ec3b9573f1313a15e2d1aaee33560055.jpg"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "Hogwarts Legacy",
+    "rgb": "211C19",
+    "page": "https://www.playstation.com/en-gb/local/play-with-the-champions/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/PWTC-Hogwarts-DualSense"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "Helldivers 2",
+    "rgb": "2E3437",
+    "page": "https://www.playstation.com/en-us/games/helldivers-2/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/Helldivers-controller-background-desktop-01-en-09dec24"
+  },
+  {
+    "edition": "special",
+    "code": null,
+    "name": "Death Stranding 2: On the Beach",
+    "rgb": "18191C",
+    "page": "https://blog.playstation.com/?p=404531",
+    "image": "https://blog.playstation.com/tachyon/2025/05/b79dec53c4c2fa784b4734d38c20b707c42f7d26.jpg"
+  },
+  {
+    "edition": "edge",
+    "code": "00",
+    "name": "White",
+    "rgb": "EEF0FA",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-edge-wireless-controller",
+    "image": "https://media.direct.playstation.com/is/image/sierialto/dualsense-edge-ps5-controller-front?wid=800&fmt=png-alpha"
+  },
+  {
+    "edition": "edge",
+    "code": "01",
+    "name": "Midnight Black",
+    "rgb": "33343C",
+    "page": "https://direct.playstation.com/en-us/buy-accessories/dualsense-edge-wireless-controller-midnight-black",
+    "image": "https://media.direct.playstation.com/is/image/sierialto/DSEdge-black-Hero-1?wid=800&fmt=png-alpha"
+  },
+  {
+    "edition": "edge",
+    "code": "30",
+    "name": "30th Anniversary",
+    "rgb": "B6B4AD",
+    "page": "https://www.playstation.com/en-us/30th-anniversary-collection/",
+    "image": "https://gmedia.playstation.com/is/image/SIEPDC/30th-dualsense-edge-controller-image-block-02-en-11sep24?wid=800&fmt=png-alpha"
+  }
+]

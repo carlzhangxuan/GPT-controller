@@ -134,6 +134,7 @@ struct PanelView: View {
         .onChange(of: service.tab) { _, _ in service.refreshMeet() }
         .onReceive(tick) { _ in
             if isMeet { service.refreshMeet() }
+            if service.tab == 0 && connected { service.refreshBattery() }
             if NSApp.isActive && !busy {
                 service.refresh()
                 service.microphone.refresh()
@@ -149,16 +150,7 @@ struct PanelView: View {
     private var overview: some View {
         HStack(alignment: .top, spacing: 16) {
             Card {
-                HStack {
-                    Text("DualSense").font(.system(size: 18, weight: .semibold, design: .rounded))
-                    Circle().fill(connected ? Color.connected : .secondary).frame(width: 7, height: 7)
-                    Text(connected ? "Connected" : "Disconnected").font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Bluetooth") { Service.settings("com.apple.BluetoothSettings") }.buttonStyle(.link)
-                }
-                PadDiagram(keys: service.keys, left: service.left, right: service.right, connected: connected)
-                    .frame(maxWidth: .infinity, minHeight: 173, maxHeight: .infinity)
-                    .shadow(color: .black.opacity(0.08), radius: 7, y: 6)
+                ControllerOverview(display: service.display, keys: service.keys, connected: connected)
                 HStack(spacing: 8) {
                     if let key = service.lastKey {
                         KeyCap(title: key.name, active: service.keys.contains(key))

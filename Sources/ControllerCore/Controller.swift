@@ -4,6 +4,8 @@ import GameController
 public final class ControllerHub {
     public init() {}
     public var onConnection: (String?) -> Void = { _ in }
+    public var onDevicesChanged: () -> Void = {}
+    public var battery: GCDeviceBattery? { current?.battery }
     public var onButton: (PadKey, Float) -> Void = { _, _ in }
     public var onStick: (Bool, Stick) -> Void = { _, _ in }
     private var current: GCController?
@@ -18,23 +20,31 @@ public final class ControllerHub {
                 center.addObserver(forName: event, object: nil, queue: Foundation.OperationQueue.main) {
                     [weak self] note in
                     guard let self, let pad = note.object as? GCController else { return }
+                    let previous = self.current
                     if event == .GCControllerDidConnect {
                         self.scan()
                     } else if pad === self.current {
                         self.detach()
                         self.scan(excluding: pad)
                     }
+                    if previous === self.current, Self.isDualSense(pad) {
+                        self.onDevicesChanged()
+                    }
                 })
         }
         scan()
     }
+    static func isDualSense(_ pad: GCController) -> Bool {
+        pad.extendedGamepad is GCDualSenseGamepad
+            || pad.productCategory == GCProductCategoryDualSense
+            || pad.productCategory.localizedCaseInsensitiveContains("DualSense")
+            || pad.vendorName?.localizedCaseInsensitiveContains("DualSense") == true
+    }
+
     private func scan(excluding removed: GCController? = nil) {
         guard current == nil else { return }
         for pad in GCController.controllers() where pad !== removed {
-            guard let profile = pad.extendedGamepad,
-                profile is GCDualSenseGamepad || pad.productCategory == GCProductCategoryDualSense
-                    || pad.vendorName?.localizedCaseInsensitiveContains("DualSense") == true
-            else { continue }
+            guard let profile = pad.extendedGamepad, Self.isDualSense(pad) else { continue }
             attach(pad, profile)
             return
         }

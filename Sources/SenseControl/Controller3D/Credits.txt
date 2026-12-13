@@ -1,0 +1,11 @@
+PS5 Controller by Taohid Animation
+https://sketchfab.com/3d-models/ps5-controller-b7bb9c5102a04cb0b1966c6d02bad7d6
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Source geometry via SafaElmali’s DualSense Studio
+https://github.com/SafaElmali/dualsense-studio/tree/main/controller
+DualSense Studio separated the controls and baked the mesh transforms.
+Sense control repacked the mesh, replaced the materials, added custom markings,
+lighting, animations and illustrative Edge details. This visualization approximates
+the controller and is independent of Sony Interactive Entertainment.
