@@ -46,6 +46,14 @@ The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to 
 
 ![Google Meet preview mappings](Assets/MeetMapping.png)
 
+### Attack tab · Silent preview
+
+Choose **Overview → Application → Google Meet**, then select **Attack**. Try **Gentle**, **Firm**, **Furious** or **Unhinged** to change the sample voice reply. **Meeting language** changes both sides of the exchange. **Replay** shows the example attack first, then animates the response.
+
+All dialogue is prewritten. This preview works offline and never listens to a meeting, plays audio, sends a response or changes your controller mapping.
+
+![Four comeback levels and a simulated Google Meet exchange](Assets/MeetAttack.png)
+
 ## ChatGPT dictation
 
 ![ChatGPT selected in Overview](Assets/Overview.png)
