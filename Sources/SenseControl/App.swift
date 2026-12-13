@@ -1,0 +1,89 @@
+import AppKit
+import SwiftUI
+
+@main
+final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private var service: Service!
+    private var panel: NSWindow!
+    private var item: NSStatusItem!
+    private let menu = NSMenu()
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = SenseControlApp()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        service = Service()
+        let main = NSMenu()
+        let appMenu = NSMenu(title: "Sense control")
+        appMenu.addItem(
+            withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(
+            withTitle: "Quit Sense control", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(withTitle: "Sense control", action: nil, keyEquivalent: "").submenu = appMenu
+        NSApp.mainMenu = main
+        panel = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 798, height: 548),
+            styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        panel.title = "Sense control"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.contentView = NSHostingView(rootView: PanelView(service: service))
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.center()
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menu.delegate = self
+        item.menu = menu
+        service.updateIcon = { [weak self] in self?.icon() }
+        service.start()
+        icon()
+        show()
+    }
+    private func icon() {
+        let symbol =
+            !service.prefs.enabled
+            ? "pause.circle"
+            : (service.phase != .idle
+                ? "waveform" : (service.controller != nil ? "gamecontroller.fill" : "gamecontroller"))
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Sense control")
+        image?.isTemplate = true
+        item.button?.image = image
+        item.button?.toolTip = "Sense control · " + (service.prefs.enabled ? service.phase.rawValue : "Paused")
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func add(_ name: String, _ action: Selector?, _ shortcut: String = "") {
+            let entry = menu.addItem(withTitle: name, action: action, keyEquivalent: shortcut)
+            entry.target = self
+        }
+        add(service.controller ?? "Waiting for DualSense", nil)
+        menu.addItem(.separator())
+        add("Open Sense control", #selector(show), ",")
+        add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
+        add("Open " + Preferences.appName(service.prefs.openApp), #selector(openGPT))
+        menu.addItem(.separator())
+        add("Quit Sense control", #selector(quit), "q")
+    }
+    @objc private func toggle() { service.prefs.enabled.toggle() }
+    @objc private func openGPT() { service.openGPT() }
+    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func show() {
+        service.refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        show()
+        return true
+    }
+    func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
+    func windowWillClose(_ notification: Notification) {
+        service.stopPreview()
+        service.preview = ""
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { service?.stop() }
+}
