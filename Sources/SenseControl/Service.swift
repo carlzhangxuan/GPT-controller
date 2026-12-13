@@ -215,8 +215,7 @@ final class Service: ObservableObject {
             } else if action == .meetHoldCamera {
                 meetCamera.release(key)
             } else if pendingJoin == key {
-                cancelAction()
-                report("Hold \(key.name) for one second to join.")
+                resolveJoin(key, joinHold.release(key, now: now))
             }
             return
         }
@@ -629,6 +628,7 @@ final class Service: ObservableObject {
     }
 
     private func meetButton(_ key: PadKey, _ action: PadAction) {
+        let pressedAt = now
         guard prefs.enabled, editing == nil else { return }
         cancelAction()
         guard action.isMeet, hasControlAccess() else { return }
@@ -658,17 +658,35 @@ final class Service: ObservableObject {
         pendingJoin = key
         targetPID = meet.pid
         let token = actionID
-        status = "Hold \(key.name) to join. Release to cancel."
-        let hold = joinHold.begin(key, now: now, duration: 1, context: meet)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.actionID == token, self.pendingJoin == key else { return }
-            self.pendingJoin = nil
-            guard let ready = self.joinHold.timeout(hold) else { return }
-            guard self.keys.contains(key), self.prefs.application == .googleMeet,
-                self.prefs.enabled, self.prefs[key] == action, self.hasControlAccess()
-            else { return }
-            self.report(ready.context.perform(action))
+        // Time spent inspecting Chrome counts toward the hold. A release that
+        // beats a delayed timer can resolve it, but never dispatch a second join.
+        let hold = joinHold.begin(key, now: pressedAt, duration: 1, context: meet)
+        report("Hold \(key.name) for 1 second to join. Release early to cancel.")
+        let remaining = max(0, pressedAt + 1 - now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+            guard let self, self.actionID == token, self.pendingJoin == key, self.keys.contains(key) else { return }
+            self.resolveJoin(key, self.joinHold.timeout(hold))
         }
+    }
+
+    private func resolveJoin(_ key: PadKey, _ result: TimedPress<ChromeMeet>.Result?) {
+        guard let result, pendingJoin == key else { return }
+        pendingJoin = nil
+        guard result.gesture == .hold else {
+            report("Hold \(key.name) for one second to join.")
+            return
+        }
+        guard prefs.application == .googleMeet, prefs.enabled, prefs[key] == .meetJoin,
+            editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
+        else { return }
+        let token = actionID
+        let room = result.context
+        report(room.perform(.meetJoin) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.actionID == token, let message = room.joinFeedback() else { return }
+                self.report(message)
+            }
+        })
     }
 
     func openSelectedApp() {

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 // Read only the active Chrome window. Do not use a global shortcut, the
 // address field, a simulated Return, a guessed click position or injected JS.
@@ -139,12 +140,13 @@ struct ChromeMeet: MeetMediaTarget {
         return AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
     }
 
-    func perform(_ action: PadAction) -> String {
+    func perform(_ action: PadAction, onJoin: () -> Void = {}) -> String {
         guard action == .meetCheck || action == .meetJoin else { return "No Meet action." }
-        guard app.isActive, !app.isTerminated, AXRead.element(root, kAXFocusedWindowAttribute) == window,
-            let current = try? Self.scan(window), page.stillTargets(current, action: action),
-            app.isActive, AXRead.element(root, kAXFocusedWindowAttribute) == window,
-            Self.address(current.document) == page.url
+        guard foreground, !app.isTerminated else { return Failure.foreground.rawValue }
+        let current: Page
+        do { current = try Self.scan(window) }
+        catch { return error.localizedDescription }
+        guard page.stillTargets(current, action: action), foreground, Self.address(current.document) == page.url
         else { return "Meet tab or controls changed. Nothing pressed." }
 
         switch current.plan(action) {
@@ -154,15 +156,40 @@ struct ChromeMeet: MeetMediaTarget {
             else { return "Check the microphone meter in Meet." }
             return "Speak and watch the microphone bars in Meet."
         case .press(let button):
-            guard Self.button(button.node) == button, app.isActive,
+            if action == .meetJoin {
+                guard activateJoin(button)
+                else { return "Chrome could not press Join. Check the Meet preview." }
+                onJoin()
+                return button.kind == .request ? "Asked to join. Check Meet for admission." : "Joining Google Meet…"
+            }
+            guard Self.button(button.node) == button, foreground,
                 AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
             else { return "Meet control unavailable. Check Chrome." }
-            switch action {
-            case .meetCheck: return "Check the selected microphone in Meet’s audio controls."
-            case .meetJoin: return "Join requested. Check Google Meet."
-            default: return "No Meet action."
-            }
+            return "Check the selected microphone in Meet’s audio controls."
         }
+    }
+
+    private func activateJoin(_ button: Page.Button) -> Bool {
+        let node = button.node
+        guard button.kind.isJoin, foreground, belongsToPage(node, checkingFocus: false) else { return false }
+        // Activate a native button with Space only when Chrome confirms that
+        // this exact button owns keyboard focus. Otherwise press it via AX.
+        let focused = AXRead.read(node, kAXRoleAttribute) as? String == kAXButtonRole
+            && AXUIElementSetAttributeValue(node, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+        guard let latest = Self.button(node), latest.enabled, latest.kind == button.kind,
+            Self.address(page.document) == page.url, foreground else { return false }
+        if focused, AXRead.element(root, kAXFocusedUIElementAttribute) == node {
+            return KeyStroke(kVK_Space).post(to: pid)
+        }
+        return AXUIElementPerformAction(node, kAXPressAction as CFString) == .success
+    }
+
+    // Sending the action is not proof of admission. Never repeat it
+    // if admission is slow or the host has to approve the request.
+    func joinFeedback() -> String? {
+        guard foreground, !app.isTerminated, AXIsProcessTrusted() else { return nil }
+        let after = try? Self.scan(window)
+        return foreground ? page.joinFeedback(after) : nil
     }
 
     private static func address(_ node: AXUIElement) -> URL? {
@@ -172,14 +199,39 @@ struct ChromeMeet: MeetMediaTarget {
     }
 
     private static func button(_ node: AXUIElement) -> Page.Button? {
-        let labels = [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute]
+        let names = [kAXDescriptionAttribute, kAXTitleAttribute]
             .compactMap { AXRead.read(node, $0) as? String }
-        let roles = labels.compactMap(MeetControl.identify)
-        guard let kind = roles.first, roles.allSatisfy({ $0 == kind }),
+        let help = AXRead.read(node, kAXHelpAttribute) as? String
+        let kind = MeetControl.buttonKind(names: names, help: help) {
+            guard AXRead.read(node, kAXRoleAttribute) as? String == kAXButtonRole else { return [] }
+            let value = AXRead.read(node, kAXValueAttribute) as? String
+            return [value, staticLabel(node)].compactMap { $0 }
+        }
+        guard let kind,
             AXRead.read(node, "AXHidden") as? Bool != true,
-            AXRead.controlFrame(node) != nil
+            let frame = AXRead.controlFrame(node)
         else { return nil }
-        return .init(node: node, kind: kind, enabled: AXRead.read(node, kAXEnabledAttribute) as? Bool == true)
+        return .init(node: node, kind: kind, enabled: AXRead.read(node, kAXEnabledAttribute) as? Bool == true,
+            joinFrame: kind.isJoin ? frame : nil)
+    }
+
+    // Read only an unnamed button's short, static caption. Reject compound
+    // controls rather than selecting a single matching fragment.
+    private static func staticLabel(_ node: AXUIElement, depth: Int = 0) -> String? {
+        guard depth < 3, let children = AXRead.read(node, kAXChildrenAttribute) as? [AXUIElement],
+            (1...4).contains(children.count) else { return nil }
+        var parts = [String]()
+        for child in children {
+            switch AXRead.read(child, kAXRoleAttribute) as? String {
+            case kAXStaticTextRole:
+                guard let text = AXRead.read(child, kAXValueAttribute) as? String else { return nil }
+                parts.append(text)
+            case kAXGroupRole where children.count == 1:
+                return staticLabel(child, depth: depth + 1)
+            default: return nil
+            }
+        }
+        return parts.joined(separator: " ")
     }
 
     private static func scan(_ window: AXUIElement) throws -> Page {

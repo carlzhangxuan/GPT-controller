@@ -46,7 +46,9 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep 
 
 Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. Leaving Chrome, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
 
-**Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage and device states in the status bar. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
+**Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage, Join availability and device states. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
+
+**Joining from preview** works with English and Chinese button labels, including **Join now** (立即加入) and **Ask to join** (申请加入). Hold × for one second starting at button down. The overlay shows when the hold starts. Sense control uses Space only when Chrome confirms the exact Join button has keyboard focus. Otherwise it presses that button through Accessibility. It checks the result once and never retries automatically. If you see **Still in preview** or **Join unconfirmed**, check Meet before trying again. An admission request may need host approval.
 
 **Check mic** uses Meet’s input selector, native check or preview meter. It never unmutes the microphone or starts the separate Mac input test. See [Google’s preview instructions](https://support.google.com/meet/answer/10409699?hl=en).
 

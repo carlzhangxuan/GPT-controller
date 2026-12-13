@@ -39,15 +39,49 @@ enum MeetControl: Equatable {
         case "microphone", "microphone settings", "audio settings", "more audio options",
             "select a microphone", "select microphone", "マイク", "音声設定", "音频设置", "麦克风", "麥克風":
             return .audio
-        case "join now", "今すぐ参加", "立即加入", "立即加入会议", "立即参加", "立即參加": return .join
-        case "ask to join", "request to join", "参加をリクエスト", "请求加入", "申请加入", "要求加入",
-            "请求加入会议", "申请加入会议": return .request
         case "switch here", "switch to this device", "在此处切换", "切换到此设备", "切換至這裡", "ここに切り替える":
             return .transfer
         case "leave call", "leave meeting", "end call", "通話から退出", "通話を終了", "退出通话", "离开通话", "離開通話":
             return .leave
+        default: return joinLabel(raw)
+        }
+    }
+
+    // A button name can span multiple runs of visible text. Match the whole
+    // label, never just a "Join now" prefix on a phone or companion action.
+    private static func joinLabel(_ raw: String) -> Self? {
+        let text = raw.lowercased().unicodeScalars.filter {
+            $0.properties.generalCategory != .format
+        }
+        let name = String(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacingOccurrences(
+                of: #"\s*(?:[（(]\s*(?:(?:⌘|cmd|command|ctrl)\s*\+?\s*)?(?:enter|return|回车|回車|⏎|↵|↩)\s*[)）]|[⏎↵↩])$"#,
+                with: "", options: .regularExpression)
+        switch name {
+        case "join now", "join meeting", "join the meeting", "今すぐ参加": return .join
+        case "ask to join", "request to join", "参加をリクエスト": return .request
+        default: break
+        }
+        switch name.filter({ !$0.isWhitespace }) {
+        case "立即加入", "立即加入会议", "立即加入會議", "加入会议", "加入會議", "立即参加", "立即參加": return .join
+        case "请求加入", "請求加入", "申请加入", "申請加入", "要求加入", "请求加入会议", "申请加入会议",
+            "請求加入會議", "申請加入會議", "要求加入會議": return .request
         default: return nil
         }
+    }
+
+    // Chrome can expose an untitled button's text as its value or as static
+    // text children. Only use these fallbacks for otherwise unnamed buttons.
+    static func buttonKind(names: [String], help: String?, fallback: () -> [String]) -> Self? {
+        let nonempty: (String) -> Bool = { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let titles = names.filter(nonempty)
+        let labels = titles.isEmpty ? fallback().filter(nonempty) : titles
+        var kinds = titles.isEmpty ? labels.compactMap(joinLabel) : labels.compactMap(identify)
+        let allNamed = !labels.isEmpty && labels.count == kinds.count
+        if let hint = help.flatMap(identify) { kinds.append(hint) }
+        guard let first = kinds.first, kinds.allSatisfy({ $0 == first }) else { return nil }
+        if first.isJoin && !allNamed { return nil }
+        return first
     }
 
     var isMic: Bool { self == .micOn || self == .micOff }
@@ -62,6 +96,7 @@ struct MeetRoom<Node: Hashable> {
         let node: Node
         let kind: MeetControl
         var enabled = true
+        var joinFrame: CGRect?
     }
     enum Plan: Equatable {
         case press(Button)
@@ -116,7 +151,12 @@ struct MeetRoom<Node: Hashable> {
         switch stage {
         case .call: location = "In call"
         case .transfer: location = "Preview · Joined elsewhere"
-        case .preview: location = "Preview"
+        case .preview:
+            switch one(\.isJoin)?.kind {
+            case .join: location = "Preview · Join ready"
+            case .request: location = "Preview · Ask to join"
+            default: location = "Preview · Join unavailable"
+            }
         }
         return "\(location) · Mic \(mic) · Camera \(camera)"
     }
@@ -131,7 +171,10 @@ struct MeetRoom<Node: Hashable> {
             if stage == .transfer { return .blocked("Already joined elsewhere. Switch devices in Meet.") }
             guard stage == .preview else { return .blocked("Already in the call. Join is inactive.") }
             if let join = one(\.isJoin) { return .press(join) }
-            return .blocked("Join is not available yet. Check the Meet tab.")
+            if buttons.contains(where: { $0.kind.isJoin }) {
+                return .blocked("Meet disabled the Join button. Wait for it to be ready.")
+            }
+            return .blocked("Join button not found. Check the Meet preview.")
         case .meetCheck:
             if stage != .call, let test = one({ $0 == .check }) { return .press(test) }
             if let input = one({ $0 == .audio }) { return .press(input) }
@@ -149,14 +192,36 @@ struct MeetRoom<Node: Hashable> {
 
     func stillTargets(_ next: Self, action: PadAction) -> Bool {
         if case .blocked = plan(action) { return false }
-        guard document == next.document, url == next.url, stage == next.stage,
-            plan(action) == next.plan(action)
+        guard document == next.document, url == next.url, stage == next.stage
         else { return false }
-        // Do not enter with different mic/camera settings from the start of the hold.
-        if action == .meetJoin {
-            let media: (Button) -> Bool = { $0.kind.isMic || $0.kind.isCamera }
-            return buttons.filter(media) == next.buttons.filter(media)
+        guard action == .meetJoin else { return plan(action) == next.plan(action) }
+
+        // Meet can recreate controls during the hold. A replacement must be
+        // the same unique enabled Join action in the same place. Its frame is
+        // only used to compare elements, never to position the pointer.
+        guard let original = one(\.isJoin), let current = next.one(\.isJoin),
+            original.kind == current.kind else { return false }
+        if original.node != current.node {
+            guard let frame = original.joinFrame, !frame.isEmpty, frame == current.joinFrame else { return false }
         }
-        return true
+        return sameMedia(as: next, matching: \.isMic) && sameMedia(as: next, matching: \.isCamera)
+    }
+
+    func joinFeedback(_ after: Self?) -> String {
+        let unknown = "Join unconfirmed. Check Google Meet."
+        guard stage == .preview, let before = one(\.isJoin),
+            let after, document == after.document, url == after.url else { return unknown }
+        if after.stage == .call { return "Joined Google Meet." }
+        if after.stage == .preview && after.one(\.isJoin)?.kind == before.kind {
+            return "Still in preview. Check the Join button in Meet."
+        }
+        return unknown
+    }
+
+    private func sameMedia(as next: Self, matching device: (MeetControl) -> Bool) -> Bool {
+        let before = buttons.filter { device($0.kind) }
+        let after = next.buttons.filter { device($0.kind) }
+        return before.count <= 1 && before.count == after.count
+            && before.first?.kind == after.first?.kind && before.first?.enabled == after.first?.enabled
     }
 }

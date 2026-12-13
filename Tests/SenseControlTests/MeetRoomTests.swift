@@ -1,3 +1,4 @@
+import ControllerCore
 import XCTest
 
 @testable import SenseControl
@@ -155,5 +156,88 @@ final class MeetRoomTests: XCTestCase {
         ] {
             XCTAssertNil(MeetControl.identify(other))
         }
+    }
+
+    func testChineseAndEnglishJoinCaptionsAndAccessibleNames() throws {
+        for label in [
+            "立即加入", "立即\u{200B}加 入", "立即加入（⌘ + 回车）", "立即加入会议", "立即加入會議",
+            "Join now", "JOIN\u{00A0}NOW", "Join\nnow (⌘ + Enter)", "Join meeting", "Join now ⏎",
+        ] {
+            XCTAssertEqual(MeetControl.identify(label), .join, label)
+            XCTAssertEqual(MeetControl.buttonKind(names: [label], help: nil) {
+                XCTFail("Named control should skip caption reads")
+                return []
+            }, .join)
+            let kind = try XCTUnwrap(MeetControl.buttonKind(names: [" "], help: nil) { [label] })
+            let ready = try XCTUnwrap(page([mic, camera, .init(node: 3, kind: kind)]))
+            XCTAssertEqual(ready.plan(.meetJoin), .press(join))
+            XCTAssertTrue(ready.summary.contains("Join ready"))
+        }
+        for label in ["申请加入", "要求加入會議", "请求加入会议", "Ask to join", "Request to join"] {
+            XCTAssertEqual(MeetControl.buttonKind(names: [], help: nil) { [label] }, .request)
+        }
+    }
+
+    func testJoinCaptionsNeverOverrideConflictsOrAlternateWaysToJoin() {
+        for label in ["在此处切换", "Switch here", "Leave call", "立即加入（使用配套模式）",
+            "Join now by phone", "Join now as a companion", "Ask to join by phone", "离开并立即加入"] {
+            XCTAssertFalse(MeetControl.buttonKind(names: [label], help: nil) { ["立即加入"] }?.isJoin == true)
+            XCTAssertNil(MeetControl.buttonKind(names: [label], help: "Join now") { [] })
+        }
+        XCTAssertNil(MeetControl.buttonKind(names: [], help: "Switch here") { ["Join now"] })
+        XCTAssertNil(MeetControl.buttonKind(names: [], help: nil) { ["Join now", "Ask to join"] })
+        XCTAssertNil(MeetControl.buttonKind(names: [], help: nil) { ["立即加入", "通过电话加入"] })
+        XCTAssertNil(MeetControl.buttonKind(names: [], help: "Join now") { [] })
+        XCTAssertNil(MeetControl.buttonKind(names: [], help: nil) { ["Mute"] })
+    }
+
+    func testRepaintDuringHoldRequiresStableRoomActionAndMedia() throws {
+        let bounds = CGRect(x: 400, y: 350, width: 140, height: 48)
+        let first = Page.Button(node: 3, kind: .join, joinFrame: bounds)
+        let next = Page.Button(node: 30, kind: .join, joinFrame: bounds)
+        let old = try XCTUnwrap(page([mic, camera, first]))
+        let repainted = try XCTUnwrap(page([
+            .init(node: 20, kind: .cameraOff), next, .init(node: 10, kind: .micOn),
+        ]))
+        XCTAssertTrue(old.stillTargets(repainted, action: .meetJoin))
+        XCTAssertEqual(repainted.plan(.meetJoin), .press(next))
+        XCTAssertFalse(old.stillTargets(repainted, action: .meetMic))
+        for unsafe in [
+            page([mic, camera, next], document: 100),
+            page([mic, camera, next], url: room + "&other=1"),
+            page([mic, camera, .init(node: 30, kind: .join, enabled: false, joinFrame: bounds)]),
+            page([mic, camera, .init(node: 30, kind: .join, joinFrame: bounds.offsetBy(dx: 10, dy: 0))]),
+            page([mic, camera, .init(node: 30, kind: .request, joinFrame: bounds)]),
+            page([mic, camera, .init(node: 30, kind: .transfer, joinFrame: bounds)]),
+            page([mic, .init(node: 2, kind: .cameraOn), next]),
+            page([mic, camera, .init(node: 10, kind: .micOn), next]),
+        ] {
+            XCTAssertFalse(old.stillTargets(try XCTUnwrap(unsafe), action: .meetJoin))
+        }
+    }
+
+    func testOnlyConfirmedCallInOriginalDocumentReportsJoined() throws {
+        let before = try XCTUnwrap(page([mic, camera, join]))
+        let active = [mic, camera, Page.Button(node: 30, kind: .leave)]
+        XCTAssertEqual(before.joinFeedback(page(active)), "Joined Google Meet.")
+        XCTAssertTrue(before.joinFeedback(before).contains("Still in preview"))
+        for other in [nil, page(active, document: 11), page(active, url: room + "&other=1"),
+            page([mic, camera, .init(node: 3, kind: .transfer)])] {
+            XCTAssertTrue(before.joinFeedback(other).contains("unconfirmed"))
+        }
+    }
+
+    func testCrossHoldOnlyResolvesOnceEvenWithLateTimer() throws {
+        let room = try XCTUnwrap(page([mic, camera, join]))
+        var hold = TimedPress<Page>()
+        let short = hold.begin(.cross, now: 0, duration: 1, context: room)
+        XCTAssertEqual(hold.release(.cross, now: 0.99)?.gesture, .tap)
+        XCTAssertNil(hold.timeout(short))
+        let full = hold.begin(.cross, now: 2, duration: 1, context: room)
+        XCTAssertEqual(hold.release(.cross, now: 3)?.gesture, .hold)
+        XCTAssertNil(hold.timeout(full))
+        let long = hold.begin(.cross, now: 4, duration: 1, context: room)
+        XCTAssertEqual(hold.timeout(long)?.context.plan(.meetJoin), .press(join))
+        XCTAssertNil(hold.release(.cross, now: 6.1))
     }
 }
