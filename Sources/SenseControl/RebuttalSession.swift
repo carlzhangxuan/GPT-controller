@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import Foundation
 
 enum TranscriptSource: String, CaseIterable {
     case meet = "Meet captions"
@@ -72,9 +72,21 @@ final class RebuttalSession: ObservableObject {
     private var transcript = MeetTranscript()
     private var polling: Task<Void, Never>?
     private var speech: LocalSpeech?
+    private var panelEvents = Set<AnyCancellable>()
 
     var active: Bool { state == .starting || state == .waiting || state == .live }
     var excerpt: TranscriptExcerpt? { selection.excerpt(in: lines) }
+
+    // Closing the panel does not terminate a menu bar application. Restrict
+    // cleanup to this window so dismissing a sheet cannot wipe the transcript.
+    func observePanel(_ panel: NSWindow) {
+        let center = NotificationCenter.default
+        center.publisher(for: NSWindow.willCloseNotification, object: panel)
+            .sink { [weak self] _ in self?.clear() }.store(in: &panelEvents)
+        center.publisher(for: NSWindow.willMiniaturizeNotification, object: panel)
+            .merge(with: center.publisher(for: NSApplication.didHideNotification))
+            .sink { [weak self] _ in self?.stop() }.store(in: &panelEvents)
+    }
 
     func startMeet(
         read: @escaping () async throws -> [MeetCaption] = {

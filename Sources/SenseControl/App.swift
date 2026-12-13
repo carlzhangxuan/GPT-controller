@@ -36,6 +36,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.contentView = NSHostingView(rootView: PanelView(service: service))
+        service.rebuttal.observePanel(panel)
         panel.isReleasedWhenClosed = false
         panel.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -93,12 +94,9 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         return true
     }
     func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
-    func windowWillClose(_ notification: Notification) {
-        service.suspendPanel()
-        service.rebuttal.clear()
-    }
-    func windowWillMiniaturize(_ notification: Notification) { service.suspendPanel() }
-    func applicationDidHide(_ notification: Notification) { service.suspendPanel() }
+    func windowWillClose(_ notification: Notification) { service.microphone.cancel() }
+    func windowWillMiniaturize(_ notification: Notification) { service.microphone.cancel() }
+    func applicationDidHide(_ notification: Notification) { service.microphone.cancel() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { service?.stop() }
 }
