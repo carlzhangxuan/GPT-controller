@@ -92,19 +92,6 @@ struct ChatControls<Node: Hashable> {
 extension Composer {
     typealias Controls = ChatControls<AXUIElement>
 
-    static func controlFrame(_ node: AXUIElement) -> CGRect? {
-        guard let pos = read(node, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
-            let size = read(node, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
-        else { return nil }
-        var origin = CGPoint.zero
-        var dimensions = CGSize.zero
-        guard AXValueGetValue(pos as! AXValue, .cgPoint, &origin),
-            AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
-            dimensions.width > 0, dimensions.height > 0
-        else { return nil }
-        return CGRect(origin: origin, size: dimensions)
-    }
-
     // Search outward from the focused element, then from the bottom of the window.
     // Use global AX coordinates only to compare controls, never to click a guessed point.
     func controls(queue: Bool) -> Controls {

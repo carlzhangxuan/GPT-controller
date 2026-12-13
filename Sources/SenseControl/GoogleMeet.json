@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "application": "googleMeet",
+  "name": "Google Meet",
+  "buttons": {
+    "r2": "meetMic", "cross": "meetJoin", "circle": "none", "square": "meetCamera",
+    "triangle": "meetCheck", "l1": "none", "l2": "none", "r1": "none",
+    "touch": "none", "up": "none", "down": "none", "left": "none", "right": "none",
+    "l3": "none", "r3": "none", "options": "none", "create": "none"
+  }
+}

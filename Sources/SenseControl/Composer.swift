@@ -80,15 +80,9 @@ final class Composer {
         self.window = Self.element(root, kAXFocusedWindowAttribute)
     }
 
-    static func read(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
-        return value
-    }
-    static func element(_ node: AXUIElement, _ key: String) -> AXUIElement? {
-        guard let result = read(node, key), CFGetTypeID(result) == AXUIElementGetTypeID() else { return nil }
-        return (result as! AXUIElement)
-    }
+    static let read = AXRead.read
+    static let element = AXRead.element
+    static let controlFrame = AXRead.controlFrame
     private var sameWindow: Bool {
         guard let window, let current = Self.element(root, kAXFocusedWindowAttribute) else { return true }
         return CFEqual(window, current)

@@ -17,14 +17,18 @@ struct QueueMapping: Codable, Equatable {
         let labels = steerLabels + rowLabels + (steerHelp ?? [])
         guard holdSendMilliseconds == 0 || (250...2000).contains(holdSendMilliseconds),
             !steerLabels.isEmpty, !rowLabels.isEmpty, labels.count <= 64,
-            labels.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count < 120 }),
+            labels.allSatisfy({
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count < 120
+            }),
             Set(labels.map { $0.lowercased() }).count == labels.count,
             steerLabels.allSatisfy({ name in
                 !["send", "submit", "delete", "cancel", "retry", "dictate"].contains {
                     name.lowercased().contains($0)
                 }
             })
-        else { throw MappingProfile.Invalid(reason: "Check the Steer delay and queued message button names.") }
+        else {
+            throw MappingProfile.Invalid(reason: "Check the Steer delay and queued message button names.")
+        }
     }
 }
 
@@ -53,16 +57,7 @@ struct MappingProfile: Codable, Equatable {
     var steering: QueueMapping { queuedMessage ?? Self.builtIn.queuedMessage! }
 
     static let builtIn: MappingProfile = {
-        var resource = Bundle.main.url(forResource: "ChatGPT", withExtension: "json")
-        #if SWIFT_PACKAGE
-            if resource == nil { resource = Bundle.module.url(forResource: "ChatGPT", withExtension: "json") }
-        #else
-            if resource == nil {
-                resource = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
-                    "ChatGPT.json")
-            }
-        #endif
-        guard let resource, let data = try? Data(contentsOf: resource), let profile = try? decode(data),
+        guard let data = ApplicationProfile.chatGPT.bundledData(), let profile = try? decode(data),
             profile.queuedMessage != nil, profile.composerFields != nil, profile.questionCard != nil
         else {
             fatalError("Missing or invalid bundled mapping profile.")
@@ -86,8 +81,10 @@ struct MappingProfile: Codable, Equatable {
         else {
             throw Invalid(reason: "Check the schema, profile name and OpenAI app identifiers.")
         }
-        guard Set(buttons.keys) == Set(PadKey.allCases.map(\.rawValue)) else {
-            throw Invalid(reason: "The profile must include all 17 controller buttons.")
+        guard Set(buttons.keys) == Set(PadKey.allCases.map(\.rawValue)),
+            buttons.values.allSatisfy(ApplicationProfile.chatGPT.accepts)
+        else {
+            throw Invalid(reason: "Use ChatGPT actions for all 17 buttons in a ChatGPT profile.")
         }
         let keyboardActions = Set(PadAction.allCases.filter(\.usesShortcut).map(\.rawValue))
         guard Set(shortcuts.keys) == keyboardActions, commands.values.allSatisfy(\.usesShortcut) else {
@@ -133,7 +130,8 @@ struct MappingProfile: Codable, Equatable {
 extension PadAction {
     var usesShortcut: Bool {
         switch self {
-        case .open, .click, .pointer, .none, .steer: return false
+        case .open, .click, .pointer, .none, .steer, .meetMic, .meetCamera, .meetCheck, .meetJoin:
+            return false
         default: return true
         }
     }
@@ -156,7 +154,9 @@ extension Preferences {
         result.queuedMessage = profile.steering
         result.queuedMessage?.holdSendMilliseconds = holdSendMilliseconds
         result.queuedMessage?.activation = steerActivation
-        for key in PadKey.allCases { result.buttons[key.rawValue] = self[key] }
+        for key in PadKey.allCases {
+            if let override = bindings[key.rawValue] { result.buttons[key.rawValue] = override }
+        }
         for action in PadAction.allCases where action.usesShortcut {
             if let custom = shortcutOverrides?[action.rawValue] {
                 result.shortcuts[action.rawValue] = custom.text
@@ -174,30 +174,29 @@ extension Service {
         let open = NSOpenPanel()
         open.allowedContentTypes = [.json]
         open.prompt = "Load mapping"
-        open.message = "Choose a trusted profile. Local button and shortcut overrides stay in effect."
+        open.message = "Choose a trusted \(prefs.application.name) profile. Local overrides stay in effect."
         guard open.runModal() == .OK, let url = open.url else { return }
         do {
-            let next = try MappingProfile.decode(Data(contentsOf: url))
-            prefs.applyProfile(next)
-            rescan()
-            status = "Loaded " + next.name + ". Local overrides kept."
+            try prefs.importActiveProfile(Data(contentsOf: url))
+            if prefs.application == .chatGPT { rescan() }
+            status = "Loaded " + prefs.mappingName + ". Local overrides kept."
         } catch { profileError(error) }
     }
     func exportMapping() {
         let save = NSSavePanel()
         save.allowedContentTypes = [.json]
-        save.nameFieldStringValue = "ChatGPT.json"
+        save.nameFieldStringValue = prefs.application.fileName
         save.prompt = "Export"
         guard save.runModal() == .OK, let url = save.url else { return }
         do {
-            try prefs.exportProfile().encoded().write(to: url, options: .atomic)
-            status = "Exported controller and shortcut mappings."
+            try prefs.exportActiveProfile().write(to: url, options: .atomic)
+            status = "Exported " + prefs.application.name + " mapping."
         } catch { profileError(error) }
     }
     func useBuiltInMapping() {
-        prefs.applyProfile(nil)
-        rescan()
-        status = "Using the built-in ChatGPT profile."
+        prefs.useActiveBuiltIn()
+        if prefs.application == .chatGPT { rescan() }
+        status = "Using the built-in " + prefs.application.name + " profile."
     }
     private func profileError(_ error: Error) {
         let alert = NSAlert(error: error)

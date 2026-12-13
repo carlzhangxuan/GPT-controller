@@ -21,7 +21,8 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         appMenu.addItem(
             withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(
-            withTitle: "Quit Sense control", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: "Quit Sense control", action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
         main.addItem(withTitle: "Sense control", action: nil, keyEquivalent: "").submenu = appMenu
         NSApp.mainMenu = main
         panel = NSWindow(
@@ -51,7 +52,9 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Sense control")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = "Sense control · " + (service.prefs.enabled ? service.phase.rawValue : "Paused")
+        item.button?.toolTip =
+            service.prefs.application.name + " · "
+            + (service.prefs.enabled ? service.phase.rawValue : "Paused")
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -63,12 +66,12 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         menu.addItem(.separator())
         add("Open Sense control", #selector(show), ",")
         add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
-        add("Open " + service.prefs.appName(service.prefs.openApp), #selector(openGPT))
+        add("Open " + service.prefs.launchName, #selector(openSelectedApp))
         menu.addItem(.separator())
         add("Quit Sense control", #selector(quit), "q")
     }
     @objc private func toggle() { service.prefs.enabled.toggle() }
-    @objc private func openGPT() { service.openGPT() }
+    @objc private func openSelectedApp() { service.openSelectedApp() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func show() {
         service.refresh()
