@@ -10,6 +10,7 @@ final class Service: ObservableObject {
             savePreferences(prefs)
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
+                if tab == 3 { tab = 0 }  // The Attack tab exists only in Meet, even with the window closed.
                 microphone.cancel()
                 resetMeetLink()
                 rebuttal.clear()
