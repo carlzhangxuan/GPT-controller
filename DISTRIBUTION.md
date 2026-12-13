@@ -35,7 +35,7 @@ The default download is the official Sparkle 2.10.1 binary archive. Set `SPARKLE
 1. Enroll in the [Apple Developer Program](https://developer.apple.com/help/account/membership/program-enrollment/). Install a **Developer ID Application** certificate with its private key. Confirm it with `security find-identity -v -p codesigning`.
 2. Use `xcrun notarytool store-credentials "SenseControl-notary"` interactively. Follow [Apple's notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). Keep credentials in Keychain.
 3. Run `./Scripts/distribute.sh init-key` on the signing Mac. It creates or retrieves the Sparkle signing key in Keychain under the application ID. Record the public key independently. Securely back up the private key separately using [Sparkle's key management instructions](https://sparkle-project.org/documentation/). Never commit or upload private keys.
-4. Set the three variables below. Keep the same Apple team, bundle ID and Sparkle key across releases. The release command compares the expected public key with the Keychain entry before signing.
+4. Set the three variables below. Keep the same Apple team, bundle ID and Sparkle key across releases. The release command checks the expected public key against the repository pin and verifies both signatures with it.
 
 ```sh
 export DEVELOPER_ID='Developer ID Application: Your Name (TEAMID)'
