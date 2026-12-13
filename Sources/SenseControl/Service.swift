@@ -10,10 +10,12 @@ final class Service: ObservableObject {
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
                 microphone.cancel()
+                rebuttal.clear()
                 editing = nil
                 status = ""
                 loadShortcuts()
             }
+            if !prefs.enabled { rebuttal.stop() }
             updateIcon()
         }
     }
@@ -24,7 +26,10 @@ final class Service: ObservableObject {
     @Published var lastKey: PadKey?
     @Published var status = ""
     @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
-    @Published var tab = 0
+    @Published var tab = 0 {
+        didSet { if tab != 3 { rebuttal.stop() } }
+    }
+    let rebuttal = RebuttalSession()
     @Published var left = Stick()
     @Published var right = Stick()
     @Published var editing: PadAction?
@@ -109,7 +114,7 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                    self?.microphone.cancel()
+                    self?.suspendPanel()
                     self?.resetInput()
                 })
         }
@@ -198,8 +203,12 @@ final class Service: ObservableObject {
         right = Stick()
         summon?.cancel()
     }
-    func stop() {
+    func suspendPanel() {
         microphone.cancel()
+        rebuttal.stop()
+    }
+    func stop() {
+        suspendPanel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }

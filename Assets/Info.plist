@@ -7,8 +7,8 @@
   <key>CFBundleIdentifier</key><string>com.carlzhangxuan.SenseControl</string>
   <key>CFBundleExecutable</key><string>SenseControl</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.8.5</string>
-  <key>CFBundleVersion</key><string>17</string>
+  <key>CFBundleShortVersionString</key><string>1.9.0</string>
+  <key>CFBundleVersion</key><string>20</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -18,6 +18,7 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Read buttons on your paired DualSense controller.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Test the selected Mac input for five seconds and display its sound level. Audio stays on this Mac and is never saved.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Test the Mac input level for five seconds or transcribe it on this Mac when you start Mac input in Rebuttal. Audio is not saved.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Turn speech from your Mac input into live text using on-device recognition when you start it in Rebuttal.</string>
 </dict>
 </plist>

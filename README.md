@@ -60,13 +60,22 @@ The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to 
 
 ![Google Meet mappings](Assets/MeetMapping.png)
 
-### Attack tab · Silent preview
+### Rebuttal
 
-Choose **Overview → Application → Google Meet**, then select **Attack**. Try **Gentle**, **Firm**, **Furious** or **Unhinged** to change the sample voice reply. **Meeting language** changes both sides of the exchange. **Replay** shows the example attack first, then animates the response.
+Choose **Overview → Application → Google Meet → Rebuttal**. With everyone’s consent, select a source and click **Start**. Only one source runs at a time.
 
-All dialogue is prewritten. This preview works offline and never listens to a meeting, plays audio, sends a response or changes your controller mapping.
+- **Meet captions** is the default. Join in Chrome, [turn on live captions](https://support.google.com/meet/answer/15077804) and choose the spoken language in Meet. Leave the meeting tab selected in Chrome. Sense control uses Accessibility to read visible speaker names and text from the caption region. It recognizes English and Chinese interface labels. It does not turn on the microphone or change your Meet settings.
+- **Mac input** transcribes the default Mac input in English or Mandarin Chinese. The first use requests Speech Recognition and Microphone access. Choose the device in macOS Sound settings before starting. This source can hear you **even when you’re muted in Meet**. It does not capture the remote audio stream or identify individual speakers. It requires [on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition) for the chosen language. If unavailable, try Meet captions.
 
-![Four comeback levels and a simulated Google Meet exchange](Assets/MeetAttack.png)
+Each line shows the speaker and the time Sense control first saw that sentence. Live corrections can change the text. **Click** a line or **Shift-click** another line to select a range. Adjust **Previous lines** from 0 to 10 to include earlier context (default 2). **Copy** places only that excerpt, including names and times, on the system clipboard. **Follow live** returns to the newest text.
+
+**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, pausing controls, or locking the Mac also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
+
+If **Waiting for captions** persists, check that captions are visible in the selected Chrome call and that Sense control has Accessibility access. The reader ignores chat and unrelated text. It can miss lines if Chrome hides the speaker or Meet changes the caption layout. Changing the selected Chrome document or window ends the Meet session.
+
+**Preview** lets you try independent wording and voice tones, language and voice models, timbre and output mode. These settings do not call a model, generate replies, send text or play audio into Meet.
+
+![Rebuttal with sample speaker turns and two lines of context](Assets/Rebuttal.png)
 
 ## ChatGPT dictation
 
@@ -190,7 +199,7 @@ The **toggle** mode taps the mapped shortcut on press and release. **hold** send
 
 ## Privacy and operation
 
-ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. Only **Test mic** opens an audio input in Sense control. It measures levels on your Mac without saving, playing back, transcribing or transmitting the audio. The test never sends a message. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
+ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. **Test mic** measures input levels for five seconds without saving, playing back, transcribing or transmitting audio. **Rebuttal → Mac input** uses the microphone for on-device transcription only after you click Start. **Meet captions** reads the text provided by Meet. See [Rebuttal](#rebuttal) for how text is handled. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
 Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
 
@@ -204,4 +213,4 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 - [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Question.swift](Sources/SenseControl/Question.swift) associates answer fields with question controls. [Steer.swift](Sources/SenseControl/Steer.swift) handles button activation and queue checks. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
 - [Microphone.swift](Sources/SenseControl/Microphone.swift) observes the default Core Audio input and runs an optional, device-specific level check. [MicrophonePanel.swift](Sources/SenseControl/MicrophonePanel.swift) displays its results.
 
-Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests cover profile isolation, migration and simulated Meet controls. They never open a microphone, send a message or join a meeting. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests cover profile isolation, migration and simulated Meet controls, captions, speech input and excerpt selection. They never open a microphone, send a message or join a meeting. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.

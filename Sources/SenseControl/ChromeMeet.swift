@@ -33,7 +33,7 @@ struct ChromeMeet: MeetMediaTarget {
         var errorDescription: String? { rawValue }
     }
 
-    private static func application(_ app: NSRunningApplication) -> AXUIElement {
+    static func application(_ app: NSRunningApplication) -> AXUIElement {
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.12)
         AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -206,7 +206,7 @@ struct ChromeMeet: MeetMediaTarget {
         return foreground ? page.joinFeedback(after) : nil
     }
 
-    private static func address(_ node: AXUIElement) -> URL? {
+    static func address(_ node: AXUIElement) -> URL? {
         let value = AXRead.read(node, kAXURLAttribute)
         if let url = value as? URL { return url }
         return (value as? String).flatMap(URL.init(string:))

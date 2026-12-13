@@ -93,9 +93,12 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         return true
     }
     func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
-    func windowWillClose(_ notification: Notification) { service.microphone.cancel() }
-    func windowWillMiniaturize(_ notification: Notification) { service.microphone.cancel() }
-    func applicationDidHide(_ notification: Notification) { service.microphone.cancel() }
+    func windowWillClose(_ notification: Notification) {
+        service.suspendPanel()
+        service.rebuttal.clear()
+    }
+    func windowWillMiniaturize(_ notification: Notification) { service.suspendPanel() }
+    func applicationDidHide(_ notification: Notification) { service.suspendPanel() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { service?.stop() }
 }

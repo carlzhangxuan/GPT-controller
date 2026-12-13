@@ -32,6 +32,7 @@ struct PanelView: View {
     private var busy: Bool { service.phase != .idle }
     @State private var query = ""
     @State private var showAppOptions = false
+    private var isRebuttal: Bool { isMeet && service.tab == 3 }
     private var isMeet: Bool { prefs.application == .googleMeet }
     private var talkKey: PadKey? { PadKey.allCases.first { prefs[$0] == .talk } }
     private var voiceShortcut: String {
@@ -78,7 +79,7 @@ struct PanelView: View {
                 Picker("View", selection: $service.tab) {
                     Text("Overview").tag(0)
                     Text("Mapping").tag(1)
-                    if isMeet { Text("Attack").tag(3) }
+                    if isMeet { Text("Rebuttal").tag(3) }
                     Text("Settings").tag(2)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: isMeet ? 372 : 301)
                 Spacer()
@@ -90,7 +91,8 @@ struct PanelView: View {
                 switch service.tab {
                 case 1: mapping
                 case 2: preferences
-                case 3 where isMeet: MeetAttackPreview()
+                case 3 where isMeet:
+                    RebuttalView(session: service.rebuttal, microphone: service.microphone, enabled: prefs.enabled)
                 default: overview
                 }
             }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -111,7 +113,7 @@ struct PanelView: View {
             }.font(.callout).padding(.horizontal, 26).frame(height: 43)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 798, height: 548)
+        .frame(width: isRebuttal ? 960 : 798, height: isRebuttal ? 672 : 548)
         .onReceive(tick) { _ in
             if NSApp.isActive && !busy {
                 service.refresh()
