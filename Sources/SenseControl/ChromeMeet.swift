@@ -29,6 +29,7 @@ struct ChromeMeet: MeetMediaTarget {
         case blocked = "Dismiss the Chrome or Meet dialog first."
         case busy = "Meet is still loading. Try again."
         case controls = "Meet controls not recognized. Show the controls and try again."
+        case previewChanged = "Meet preview or devices changed. Join canceled."
         var errorDescription: String? { rawValue }
     }
 
@@ -60,8 +61,20 @@ struct ChromeMeet: MeetMediaTarget {
     }
 
     func unavailable(_ action: PadAction) -> String? {
+        if action == .meetJoin && page.missingJoin { return nil }
         if case .blocked(let reason) = page.plan(action) { return reason }
         return nil
+    }
+
+    // Only a completed hold can refresh a missing button. The returned
+    // snapshot is checked once more by perform before any activation.
+    func preparedJoin() throws -> Self {
+        guard page.missingJoin else { return self }
+        guard foreground, !app.isTerminated else { throw Failure.foreground }
+        let fresh = try Self.current()
+        guard pid == fresh.pid, window == fresh.window, page.canRefreshMissingJoin(from: fresh.page)
+        else { throw Failure.previewChanged }
+        return fresh
     }
 
     private func control(_ device: MeetDevice, in room: Page) -> Page.Button? {
@@ -142,6 +155,7 @@ struct ChromeMeet: MeetMediaTarget {
 
     func perform(_ action: PadAction, onJoin: () -> Void = {}) -> String {
         guard action == .meetCheck || action == .meetJoin else { return "No Meet action." }
+        if case .blocked(let reason) = page.plan(action) { return reason }
         guard foreground, !app.isTerminated else { return Failure.foreground.rawValue }
         let current: Page
         do { current = try Self.scan(window) }

@@ -80,6 +80,33 @@ final class MeetRoomTests: XCTestCase {
         let ready = try XCTUnwrap(page(controls + [join]))
         XCTAssertEqual(ready.plan(.meetJoin), .press(join))
         XCTAssertFalse(loading.stillTargets(ready, action: .meetJoin))
+        XCTAssertTrue(loading.missingJoin)
+        XCTAssertTrue(loading.canRefreshMissingJoin(from: ready))
+        XCTAssertTrue(ready.stillTargets(ready, action: .meetJoin))
+        XCTAssertFalse(ready.missingJoin)
+    }
+
+    func testRefreshIsLimitedToTheSamePreviewWithUnchangedDevices() throws {
+        let controls = [mic, camera, Page.Button(node: 8, kind: .audio), Page.Button(node: 9, kind: .videoInput)]
+        let before = try XCTUnwrap(page(controls))
+        let ready = try XCTUnwrap(page(controls + [join]))
+        var disabled = join
+        disabled.enabled = false
+        let unavailable = try XCTUnwrap(page(controls + [disabled]))
+        XCTAssertFalse(unavailable.missingJoin)
+        XCTAssertFalse(unavailable.canRefreshMissingJoin(from: ready))
+        guard case .blocked = unavailable.plan(.meetJoin) else { return XCTFail("Disabled Join") }
+        for changed in [
+            page(controls + [join], document: 11),
+            page(controls + [join], url: room + "&other=1"),
+            page(controls + [.init(node: 4, kind: .transfer)]),
+            page(controls + [.init(node: 4, kind: .leave)]),
+            page([mic, .init(node: 2, kind: .cameraOn), join]),
+            page([.init(node: 1, kind: .micOff), camera, join]),
+            page([mic, camera, join, .init(node: 10, kind: .micOff)]),
+        ] {
+            XCTAssertFalse(before.canRefreshMissingJoin(from: try XCTUnwrap(changed)))
+        }
     }
 
     func testCallAndPreviewCannotExchangeActionsOrAccounts() throws {

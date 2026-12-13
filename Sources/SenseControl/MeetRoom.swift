@@ -144,6 +144,15 @@ struct MeetRoom<Node: Hashable> {
         return items.count == 1 && items[0].enabled ? items[0] : nil
     }
 
+    // Device pickers and toggles can be exposed before Chrome publishes
+    // Join. A disabled Join or a transfer is a decision, not a missing label.
+    var missingJoin: Bool { stage == .preview && !buttons.contains { $0.kind.isMarker } }
+
+    func canRefreshMissingJoin(from next: Self) -> Bool {
+        missingJoin && next.stage == .preview && document == next.document && url == next.url
+            && sameMedia(as: next, matching: \.isMic) && sameMedia(as: next, matching: \.isCamera)
+    }
+
     var summary: String {
         let mic = one(\.isMic).map { $0.kind == .micOn ? "on" : "off" } ?? "unavailable"
         let camera = one(\.isCamera).map { $0.kind == .cameraOn ? "on" : "off" } ?? "unavailable"
