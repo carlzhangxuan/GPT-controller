@@ -10,8 +10,10 @@ final class MeetCaptionReaderTests: XCTestCase {
         var window = 1
         var url = URL(string: "https://meet.google.com/abc-defg-hij?authuser=1")!
         var visitedText = [Int]()
+        var visitedChildren = Set<Int>()
         var hidden = Set<Int>()
         var offscreen = Set<Int>()
+        var onWindowRead: (() -> Void)?
         var nodes: [Int: [String: Any]] = [
             1: ["AXRole": "AXWindow", "AXChildren": [2]],
             2: ["AXRole": "AXWebArea", "AXChildren": [3, 4]],
@@ -32,20 +34,161 @@ final class MeetCaptionReaderTests: XCTestCase {
             31: ["AXRole": "AXButton", "AXTitle": "Jump to bottom"],
         ]
 
-        func read(afterText: () -> Void = {}) throws -> [MeetCaption] {
-            try source.snapshot(
-                window: { self.window }, address: { _ in self.url },
-                attribute: { node, key -> Any? in
-                    if key == "AXValue" {
-                        self.visitedText.append(node)
-                        afterText()
-                    }
-                    if key == "AXHidden" { return self.hidden.contains(node) }
-                    return self.nodes[node]?[key]
-                }, frame: { node in
-                    CGRect(x: 0, y: self.offscreen.contains(node) ? 1000 : 0, width: 300, height: 80)
-                })
+        private func attribute(_ node: Int, _ key: String) -> Any? {
+            if key == "AXValue" { visitedText.append(node) }
+            if key == "AXChildren" { visitedChildren.insert(node) }
+            if key == "AXHidden" { return hidden.contains(node) }
+            return nodes[node]?[key]
         }
+
+        private func frame(_ node: Int) -> CGRect {
+            CGRect(x: 0, y: offscreen.contains(node) ? 1000 : 0, width: 300, height: 80)
+        }
+
+        func probe() throws -> MeetReadiness.Stage {
+            let result = try source.scan(capture: false,
+                window: { self.window }, address: { _ in self.url }, attribute: attribute, frame: frame)
+            XCTAssertTrue(result.rows.isEmpty)
+            XCTAssertTrue(visitedText.isEmpty)
+            return result.stage
+        }
+
+        func read(afterText: () -> Void = {}) throws -> [MeetCaption] {
+            try source.snapshot(window: {
+                self.onWindowRead?()
+                return self.window
+            }, address: { _ in self.url },
+                attribute: { node, key in
+                    if key == "AXValue" { afterText() }
+                    return self.attribute(node, key)
+                }, frame: frame)
+        }
+
+        func cc(_ name: String, role: String = "AXButton") {
+            nodes[3]?["AXChildren"] = [5, 6]
+            nodes[6] = ["AXRole": role, "AXDescription": name]
+        }
+    }
+
+    func testProbeReadsOnlyMetadataAndNeverBindsOrOpensThePanel() throws {
+        let page = Page()
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertFalse(page.visitedChildren.contains(4))
+        XCTAssertFalse(page.visitedChildren.contains(10))
+        page.url = URL(string: "https://meet.google.com/xyz-uvwx-rst")!
+        XCTAssertEqual(try page.probe(), .ready)
+        page.url = URL(string: "https://example.com/abc-defg-hij")!
+        XCTAssertThrowsError(try page.probe()) { XCTAssertEqual($0 as? Failure, .address) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testStartRejectsChangedTabBeforeFirstCaptionValue() {
+        for change in 0..<3 {
+            let page = Page()
+            page.source = .init(expected: .init(window: 1, document: 2, url: page.url))
+            switch change {
+            case 0: page.window = 9
+            case 1:
+                page.nodes[8] = page.nodes[2]
+                page.nodes[1]?["AXChildren"] = [8]
+            default: page.url = URL(string: "https://meet.google.com/abc-defg-hij?authuser=2")!
+            }
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .changed) }
+            XCTAssertTrue(page.visitedText.isEmpty)
+        }
+    }
+
+    func testPreviewAndUnrecognizedCallHaveDistinctResults() throws {
+        for label in ["Join now", "Ask to join", "立即加入", "申请加入", "Switch here"] {
+            let page = Page()
+            page.nodes[5]?["AXDescription"] = label
+            XCTAssertEqual(try page.probe(), .preview)
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .preview) }
+            XCTAssertTrue(page.visitedText.isEmpty)
+        }
+        let page = Page()
+        page.nodes[5]?["AXDescription"] = "Meeting settings"
+        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .call) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testCaptionsOffStopsCaptureEvenWithStaleVisibleRows() throws {
+        for label in ["Turn on captions (c)", "Show captions", "开启字幕（C）", "打开字幕", "開啟字幕"] {
+            let page = Page()
+            _ = try page.read()
+            page.visitedText = []
+            page.cc(label)
+            XCTAssertEqual(try page.probe(), .captionsOff)
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .captionsOff) }
+            XCTAssertTrue(page.visitedText.isEmpty)
+        }
+    }
+
+    func testEnabledCaptionsCanWaitForSpeechBeforeARegionAppears() throws {
+        for (leave, control) in [
+            ("Leave call (⌘ + Option + q)", "Turn off captions (c)"),
+            ("退出通话", "关闭字幕（c）"), ("離開會議", "關閉字幕"), ("End call", "Hide captions"),
+        ] {
+            let page = Page()
+            page.nodes[2]?["AXChildren"] = [3]
+            page.nodes[5]?["AXDescription"] = leave
+            page.cc(control, role: "AXCheckBox")
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertTrue(try page.read().isEmpty)
+            XCTAssertTrue(page.visitedText.isEmpty)
+            page.nodes[2]?["AXChildren"] = [3, 4]
+            XCTAssertEqual(try page.read().count, 2)
+        }
+    }
+
+    func testAmbiguousOrHiddenCCDoesNotClaimReadiness() throws {
+        let page = Page()
+        page.nodes[2]?["AXChildren"] = [3]
+        page.cc("Captions")
+        XCTAssertEqual(try page.probe(), .unavailable)
+        page.cc("Turn off captions")
+        page.nodes[6]?["AXHelp"] = "Turn on captions"
+        XCTAssertEqual(try page.probe(), .unavailable)
+        page.cc("Turn off captions")
+        page.offscreen.insert(6)
+        XCTAssertEqual(try page.probe(), .unavailable)
+        page.offscreen.remove(6)
+        page.hidden.insert(6)
+        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testRegionRolesAndCaptionTextSplitAcrossStaticRuns() throws {
+        for (role, subrole, name) in [
+            ("AXGroup", "AXLandmarkRegion", "Live captions"),
+            ("AXScrollArea", "AXDocumentRegion", "实时字幕"),
+            ("AXRegion", "AXUnknown", "Closed Captions"),
+        ] {
+            let page = Page()
+            page.nodes[2]?["AXChildren"] = [40, 4]
+            page.nodes[40] = ["AXRole": "AXGroup", "AXSubrole": "AXLandmarkRegion",
+                "AXTitle": "Meeting controls", "AXChildren": [3]]
+            page.nodes[4]?["AXRole"] = role
+            page.nodes[4]?["AXSubrole"] = subrole
+            page.nodes[4]?["AXDescription"] = name
+            page.nodes[12]?["AXChildren"] = [15, 16]
+            page.nodes[16] = ["AXRole": "AXStaticText", "AXValue": "Anyone?"]
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertEqual(try page.read().first?.text, "Can you hear me? Anyone?")
+        }
+    }
+
+    func testRegionRelabeledAsChatAfterDiscoveryIsNotRead() {
+        let page = Page()
+        var checks = 0
+        page.onWindowRead = { [weak page] in
+            checks += 1
+            if checks == 2 { page?.nodes[4]?["AXDescription"] = "In-call messages" }
+        }
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .busy) }
+        XCTAssertTrue(page.visitedText.isEmpty)
     }
 
     func testOnlyVisibleSpeakerTurnsAreReadAcrossBothLanguages() throws {
@@ -71,7 +214,7 @@ final class MeetCaptionReaderTests: XCTestCase {
         let turns = try page.read()
         XCTAssertEqual(turns.map(\.speaker), ["Alex", "你"])
         page.nodes[4]?["AXChildren"] = [14, 15, 21]
-        XCTAssertTrue(try page.read().isEmpty)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .structure) }
     }
 
     func testStableIdentityForCorrectionsAndNewIdentityForNewSpeakerOrTurn() throws {
@@ -105,12 +248,17 @@ final class MeetCaptionReaderTests: XCTestCase {
             let page = Page()
             page.nodes[4] = attributes
             page.nodes[4]?["AXChildren"] = [10, 20]
-            XCTAssertTrue(try page.read().isEmpty)
+            XCTAssertEqual(try page.probe(), .unavailable)
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
             XCTAssertTrue(page.visitedText.isEmpty)
         }
         let page = Page()
         page.nodes[2]?["AXChildren"] = [3, 10, 20]
-        XCTAssertTrue(try page.read().isEmpty)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
+        page.nodes[2]?["AXChildren"] = [3, 40]
+        page.nodes[40] = ["AXRole": "AXGroup", "AXSubrole": "AXLandmarkRegion",
+            "AXTitle": "In-call messages", "AXChildren": [4]]
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
         XCTAssertTrue(page.visitedText.isEmpty)
     }
 

@@ -41,8 +41,17 @@ enum MeetControl: Equatable {
             return .audio
         case "switch here", "switch to this device", "在此处切换", "切换到此设备", "切換至這裡", "ここに切り替える":
             return .transfer
-        case "leave call", "leave meeting", "end call", "通話から退出", "通話を終了", "退出通话", "离开通话", "離開通話":
-            return .leave
+        default: break
+        }
+        // A call-ending button is a stage marker only. Match its optional
+        // shortcut independently so it cannot turn any label into Join.
+        let leave = name.replacingOccurrences(
+            of: #"\s*[（(]\s*(?:(?:⌘|⇧|⌥|ctrl|cmd|control|command|option|alt|shift)\s*\+?\s*)+q\s*[)）]$"#,
+            with: "", options: .regularExpression)
+        switch leave {
+        case "leave call", "leave meeting", "end call", "leave this call", "leave the call",
+            "通話から退出", "通話を終了", "退出通话", "退出通話", "离开通话", "離開通話",
+            "离开会议", "離開會議", "退出会议", "退出會議", "结束通话", "結束通話": return .leave
         default: return joinLabel(raw)
         }
     }

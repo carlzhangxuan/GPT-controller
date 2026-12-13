@@ -4,6 +4,9 @@ struct RebuttalView: View {
     @ObservedObject var session: RebuttalSession
     @ObservedObject var microphone: MicrophoneCheck
     let enabled: Bool
+    let link: MeetLink
+    let useTab: (MeetTabIdentity) -> Void
+    let refresh: () -> Void
     @State private var confirmNew = false
     @State private var confirmClear = false
 
@@ -16,13 +19,13 @@ struct RebuttalView: View {
             }
             HStack(alignment: .top, spacing: 14) {
                 VStack(spacing: 12) {
-                    TonePreview()
+                    TonePreview(wording: $session.wording)
                     Timeline(session: session, confirmClear: $confirmClear)
                 }
                 VStack(spacing: 12) {
                     ExcerptView(session: session)
-                    ResponsePreview()
-                }.frame(width: 312)
+                    ReplyPreview(session: session)
+                }.frame(width: 380)
             }
         }
         .alert("Start a new transcript?", isPresented: $confirmNew) {
@@ -52,8 +55,20 @@ struct RebuttalView: View {
                     .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     .help("Uses the default Mac input, even when you are muted in Meet.")
             } else {
-                Label("Language follows Meet", systemImage: "globe").foregroundStyle(.secondary)
-                    .help("Set English or Chinese in the caption tray in Google Meet.")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(enabled ? link.title : "Controls paused").font(.headline)
+                    Text(enabled ? link.guidance : "Enable controls to check Meet.")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        .help(link.guidance)
+                }
+                if link.changed, let candidate = link.current {
+                    Button("Use tab") { useTab(candidate.identity) }.disabled(session.active)
+                        .help("Switch controls and new captions to this exact Chrome tab.")
+                } else {
+                    Button(action: refresh) { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.borderless).help("Check the selected tab in Chrome again")
+                        .accessibilityLabel("Refresh meeting")
+                }
             }
             Spacer(minLength: 2)
             HStack(spacing: 6) {
@@ -69,26 +84,36 @@ struct RebuttalView: View {
                     .frame(width: 70)
             }
             .buttonStyle(.borderedProminent).tint(session.active ? Color.red : .accentColor)
-            .disabled(!session.active && (!enabled || (session.source == .mac && microphone.input == nil)))
-        }.frame(height: 30)
+            .disabled(!session.active && !canStart)
+            .help(session.active ? "Stop capture and keep the transcript" :
+                session.source == .meet ? link.guidance : "Transcribe the default Mac input")
+        }.frame(height: 42)
+    }
+
+    private var canStart: Bool {
+        enabled && (session.source == .mac ? microphone.input != nil : link.captureTarget != nil)
     }
 
     private var status: String {
         if !enabled { return "Paused" }
         switch session.state {
-        case .idle: return session.lines.isEmpty ? "Ready" : "Stopped"
+        case .idle:
+            if !canStart { return "Not ready" }
+            return session.lines.isEmpty ? "Ready to start" : "Stopped"
         case .starting: return "Starting…"
         case .waiting: return "Waiting for captions"
         case .live: return session.source == .meet ? "Reading captions" : "Listening"
-        case .failed: return "Stopped"
+        case .failed: return canStart ? "Ready to retry" : "Stopped"
         }
     }
 
     private func start() {
-        guard enabled else { return }
+        guard canStart else { return }
         microphone.cancel()
         switch session.source {
-        case .meet: session.startMeet()
+        case .meet:
+            guard let target = link.captureTarget else { return }
+            session.startMeet(in: target)
         case .mac:
             let shown = microphone.input
             microphone.refresh()
@@ -108,6 +133,9 @@ private struct Timeline: View {
             HStack {
                 Text("Transcript").font(.system(size: 16, weight: .bold, design: .rounded))
                 if !session.lines.isEmpty {
+                    if let tab = session.capturedTab {
+                        Text(tab.code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    }
                     Text(session.lines.count.formatted()).font(.caption.monospacedDigit())
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(.secondary.opacity(0.11), in: Capsule())
@@ -143,7 +171,9 @@ private struct Timeline: View {
                 : (meet ? "Use live captions in Chrome" : "Transcribe on this Mac"))
                 .font(.system(size: 16, weight: .semibold, design: .rounded))
             Text(meet
-                ? "Join the call and turn on captions in Meet. Leave that tab selected so speaker names and sentences can appear here."
+                ? (session.active
+                    ? "Listening for visible speaker captions. Keep this call selected in Chrome."
+                    : "Join the call, turn on CC and keep that tab selected. Click Start here when ready. The controller works in Chrome and this panel.")
                 : "Only your Mac input is transcribed. It can hear you even when you’re muted in Meet. Speakers are labeled Mac input.")
                 .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 354)

@@ -30,10 +30,19 @@ struct PanelView: View {
     private var prefs: Preferences { service.prefs }
     private var connected: Bool { service.controller != nil }
     private var busy: Bool { service.phase != .idle }
+    @State private var foregroundPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
     @State private var query = ""
     @State private var showAppOptions = false
     private var isRebuttal: Bool { isMeet && service.tab == 3 }
     private var isMeet: Bool { prefs.application == .googleMeet }
+    private var meetFocus: String {
+        guard prefs.enabled else { return "Controls paused" }
+        guard let tab = service.meetLink.current else { return "Controls · Select Meet in Chrome" }
+        if service.meetLink.changed { return "Controls · Confirm tab" }
+        if foregroundPID == tab.identity.pid { return "Controls · Chrome" }
+        if foregroundPID == ProcessInfo.processInfo.processIdentifier { return "Controls · Sense control" }
+        return "Controls · Focus Chrome or Sense control"
+    }
     private var talkKey: PadKey? { PadKey.allCases.first { prefs[$0] == .talk } }
     private var voiceShortcut: String {
         if prefs.dictationMode(for: prefs.openApp) == .buttons
@@ -92,19 +101,21 @@ struct PanelView: View {
                 case 1: mapping
                 case 2: preferences
                 case 3 where isMeet:
-                    RebuttalView(session: service.rebuttal, microphone: service.microphone, enabled: prefs.enabled)
+                    RebuttalView(session: service.rebuttal, microphone: service.microphone,
+                        enabled: prefs.enabled, link: service.meetLink, useTab: service.useMeetTab,
+                        refresh: service.refreshMeet)
                 default: overview
                 }
             }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 9) {
                 Image(systemName: isMeet ? "video.fill" : "mic.fill").foregroundStyle(.secondary)
-                Text(prefs.activityName)
-                Text("·").foregroundStyle(.secondary)
-                Text(service.status.isEmpty ? service.phase.rawValue : service.status).foregroundStyle(
-                    .secondary
-                )
-                .lineLimit(1).truncationMode(.tail)
+                Text(isMeet ? meetFocus : prefs.activityName).lineLimit(1).fixedSize()
+                if !isMeet || !service.status.isEmpty {
+                    Text("·").foregroundStyle(.secondary)
+                    Text(service.status.isEmpty ? service.phase.rawValue : service.status)
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                }
                 Spacer()
                 Button("Open " + prefs.launchName) { service.openSelectedApp() }
                     .buttonStyle(.link)
@@ -113,8 +124,16 @@ struct PanelView: View {
             }.font(.callout).padding(.horizontal, 26).frame(height: 43)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: isRebuttal ? 960 : 798, height: isRebuttal ? 672 : 548)
+        .frame(width: isRebuttal ? 1024 : 798, height: isRebuttal ? 694 : 548)
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(
+            for: NSWorkspace.didActivateApplicationNotification)
+        ) { notification in
+            foregroundPID = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .processIdentifier
+        }
+        .onChange(of: service.tab) { _, _ in service.refreshMeet() }
         .onReceive(tick) { _ in
+            if isMeet { service.refreshMeet() }
             if NSApp.isActive && !busy {
                 service.refresh()
                 service.microphone.refresh()
@@ -125,6 +144,7 @@ struct PanelView: View {
             if service.tab == 3 { service.tab = 0 }
             query = ""
             showAppOptions = false
+            service.refreshMeet()
         }
     }
     private var overview: some View {
@@ -202,16 +222,20 @@ struct PanelView: View {
                     }
                     if isMeet {
                         HStack {
-                            Label("Google Chrome", systemImage: "globe")
+                            Image(systemName: "globe").foregroundStyle(.secondary)
+                            Text(prefs.enabled ? service.meetLink.title : "Controls paused")
+                                .font(.callout.weight(.medium)).lineLimit(1)
                             Spacer()
-                            Text("Preview & in call").font(.callout).foregroundStyle(.secondary)
+                            if service.meetLink.changed, let selected = service.meetLink.current {
+                                Button("Use tab") { service.useMeetTab(selected.identity) }.controlSize(.small)
+                            }
                         }
-                        Text("Hold Talk or Video for temporary use. Devices already on stay on.")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(
-                                horizontal: false, vertical: true)
+                        Text(prefs.enabled ? service.meetLink.guidance : "Enable controls to check Meet.")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
+                                horizontal: false, vertical: true).frame(minHeight: 30, alignment: .topLeading)
                         HStack {
                             Button("Check tab") { service.checkMeetTab() }
-                                .help("Read the selected Chrome tab without changing any meeting controls.")
+                                .help("Check the selected meeting in Chrome without changing any controls.")
                             Button {
                                 query = ""
                                 service.tab = 1
@@ -348,7 +372,7 @@ struct PanelView: View {
                             Text("Edit a mapping").font(.headline)
                             Text(
                                 isMeet
-                                    ? "Choose an action for any button. Keep the Meet tab in front in Chrome."
+                                    ? "Choose an action for any button. Select the meeting tab in Chrome."
                                     : "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
                             )
                             .font(.callout).foregroundStyle(.secondary).fixedSize(
@@ -466,7 +490,7 @@ struct PanelView: View {
             if isMeet {
                 Label("Google Chrome · Preview & in call", systemImage: "video")
                 Text(
-                    "Keep Meet in front. Mic uses ⌘D and camera uses ⌘E. A hold only turns on a device that is off, then restores it on release."
+                    "Keep either Chrome or Sense control in front. Meet uses ⌘D and ⌘E when focused. With this panel in front, the app presses the selected room’s controls directly."
                 )
                 Text(
                     "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."

@@ -16,17 +16,15 @@ enum RebuttalTone: String, CaseIterable {
     }
 }
 
-// These controls are deliberately separate from the live transcript. No
-// meeting content or selected text passes to the model or voice previews.
 struct TonePreview: View {
-    @State private var wording = RebuttalTone.gentle
+    @Binding var wording: RebuttalTone
     @State private var voice = RebuttalTone.firm
 
     var body: some View {
         Card {
             row("Wording", $wording)
             row("Voice", $voice)
-        }.help("Preview independent tones for the words and the way they sound.")
+        }.help("Wording changes GPT replies. Voice only previews the speaking style.")
     }
 
     private func row(_ label: String, _ selection: Binding<RebuttalTone>) -> some View {
@@ -53,8 +51,10 @@ struct TonePreview: View {
     }
 }
 
-struct ResponsePreview: View {
-    @State private var model = "ChatGPT · Basic"
+struct ReplyPreview: View {
+    @ObservedObject var session: RebuttalSession
+    @State private var copied = false
+    @State private var showVoice = false
     @State private var voiceModel = "Standard"
     @State private var timbre = "Warm"
     @State private var playInMeet = false
@@ -62,40 +62,83 @@ struct ResponsePreview: View {
     var body: some View {
         Card {
             HStack {
-                Text("Reply settings").font(.system(size: 16, weight: .bold, design: .rounded))
+                Text("Reply preview").font(.system(size: 16, weight: .bold, design: .rounded))
                 Spacer()
-                Text("PREVIEW").font(.system(size: 10, weight: .bold)).tracking(0.7)
-                    .padding(.vertical, 3).padding(.horizontal, 8)
-                    .background(.secondary.opacity(0.12), in: Capsule())
+                Picker("GPT model", selection: $session.model) {
+                    ForEach(ReplyModel.allCases, id: \.self) { Text($0.rawValue) }
+                }.labelsHidden().frame(width: 148)
+                    .help("Uses your ChatGPT sign-in with Codex CLI. Available models depend on your account.")
             }
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
-                GridRow {
-                    Text("Language model")
-                    Picker("Language model", selection: $model) {
-                        Text("ChatGPT · Basic").tag("ChatGPT · Basic")
-                        Text("ChatGPT · Reasoning").tag("ChatGPT · Reasoning")
-                    }.labelsHidden().frame(maxWidth: .infinity)
+            output.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(10).background(Color.accentColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 8) {
+                if session.reply == .generating {
+                    Button("Cancel") { session.resetReply() }
+                } else {
+                    Button {
+                        session.generate()
+                    } label: {
+                        Label(session.reply == .idle ? "Generate" : "Regenerate", systemImage: "sparkles")
+                    }
+                    .buttonStyle(.borderedProminent).disabled(session.excerpt == nil)
+                    .help("Send this excerpt and wording to GPT for a text draft.")
                 }
-                GridRow {
-                    Text("Voice model")
-                    Picker("Voice model", selection: $voiceModel) {
-                        Text("Standard").tag("Standard")
-                        Text("Expressive").tag("Expressive")
-                    }.labelsHidden().frame(maxWidth: .infinity)
+                if case .ready(let text) = session.reply {
+                    Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        copied = NSPasteboard.general.setString(text, forType: .string)
+                    }.task(id: copied) {
+                        guard copied else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
                 }
-                GridRow {
-                    Text("Voice timbre")
-                    Picker("Voice timbre", selection: $timbre) {
-                        ForEach(["Warm", "Bright", "Deep", "Clear"], id: \.self) { Text($0) }
-                    }.labelsHidden().frame(maxWidth: .infinity)
-                }
+                Spacer()
+                Button("Voice", systemImage: "speaker.slash") { showVoice.toggle() }
+                    .buttonStyle(.link).popover(isPresented: $showVoice) { voiceOptions }
             }
-            Picker("Reply output", selection: $playInMeet) {
+            Text("Generate sends excerpt text to GPT via Codex. Text only.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .onChange(of: session.reply) { _, _ in copied = false }
+    }
+
+    @ViewBuilder private var output: some View {
+        switch session.reply {
+        case .idle:
+            Text(session.excerpt == nil ? "Select a line to draft your reply." :
+                "Generate a \(session.wording.rawValue.lowercased()) response to the selected passage.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+        case .generating:
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Drafting with GPT…").foregroundStyle(.secondary)
+            }
+        case .failed(let reason):
+            Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+        case .ready(let reply):
+            ScrollView {
+                Text(verbatim: reply).font(.system(size: 15)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var voiceOptions: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Voice preview").font(.headline)
+            Picker("Voice model", selection: $voiceModel) {
+                ForEach(["Standard", "Expressive"], id: \.self) { Text($0) }
+            }
+            Picker("Voice timbre", selection: $timbre) {
+                ForEach(["Warm", "Bright", "Deep", "Clear"], id: \.self) { Text($0) }
+            }
+            Picker("Output", selection: $playInMeet) {
                 Text("Text only").tag(false)
                 Text("Play in Meet").tag(true)
             }.labelsHidden().pickerStyle(.segmented)
-            Label("Generation and playback are off.", systemImage: "speaker.slash")
-                .font(.callout).foregroundStyle(.secondary)
-        }
+            Text("Preview only. No audio is generated or played.").font(.callout).foregroundStyle(.secondary)
+        }.padding(18).frame(width: 284)
     }
 }

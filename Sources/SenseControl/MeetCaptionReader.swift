@@ -1,48 +1,95 @@
 import AppKit
 
+struct MeetReadiness: Equatable, Sendable {
+    enum Stage: Equatable, Sendable { case preview, captionsOff, unavailable, ready }
+    let identity: MeetTabIdentity
+    let stage: Stage
+}
+
 // One reader per explicit Start. Chrome may be behind Sense control, but the
 // selected tab, account, document and Chrome window must stay the same.
 actor MeetCaptionReader {
+    private let expectedPID: pid_t?
     private var chrome: NSRunningApplication?
     private var root: AXUIElement?
-    private var source = MeetCaptionSource<AXUIElement>()
+    private var source: MeetCaptionSource<AXUIElement>
     private var misses = 0
-    private var previous = [MeetCaption]()
+    private var previous: [MeetCaption]?
+
+    init(expected: MeetTabIdentity? = nil) {
+        expectedPID = expected?.pid
+        source = MeetCaptionSource(expected: expected.map {
+            .init(window: $0.window, document: $0.document, url: $0.url)
+        })
+    }
 
     enum Failure: String, LocalizedError {
         case permission = "Allow Accessibility for Sense control to read Meet captions."
-        case window = "Select a Google Meet call in a Chrome window."
+        case chrome = "Open Google Chrome and select your Meet tab."
+        case window = "Select a single Google Chrome window with your Meet tab."
         case document = "Select one Meet tab in Chrome and close any side panel."
+        case address = "Select a meet.google.com meeting link in Chrome."
         case changed = "The Chrome window or Meet tab changed. Start again in the intended call."
-        case call = "Select a Google Meet call in progress and turn on captions."
+        case preview = "Join the meeting in Chrome before starting captions."
+        case call = "Cannot verify an active call. Show the Meet controls and try again."
+        case captionsOff = "Captions are off. Turn on CC in Meet, then start again."
+        case unavailable = "Cannot identify the captions area. Show CC and the call controls in Meet."
+        case structure = "Cannot recognize speaker and caption rows. Check the captions panel in Meet."
         case busy = "Chrome could not provide the captions. Check the Meet tab and try again."
         case ambiguous = "Multiple caption panels found. Keep one Meet panel open."
         var errorDescription: String? { rawValue }
     }
 
-    func read() async throws -> [MeetCaption] {
+    // A probe always examines the current selection. It never retains a reader
+    // or walks into the captions panel. Start binds a separate reader to its result.
+    static func probe() async throws -> MeetReadiness {
+        try await MeetCaptionReader().readiness()
+    }
+
+    private func connection() throws -> (pid_t, AXUIElement) {
         try Task.checkCancellation()
         guard AXIsProcessTrusted() else { throw Failure.permission }
         if chrome == nil {
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier: ChromeMeet.bundle)
-            guard apps.count == 1, let app = apps.first else { throw Failure.window }
+            guard let app = apps.first else { throw Failure.chrome }
+            guard apps.count == 1 else { throw Failure.window }
+            if let expectedPID, app.processIdentifier != expectedPID { throw Failure.changed }
             chrome = app
             root = ChromeMeet.application(app)
         }
         guard let chrome, !chrome.isTerminated, let root else { throw Failure.changed }
+        return (chrome.processIdentifier, root)
+    }
 
+    private func readiness() throws -> MeetReadiness {
+        let (pid, root) = try connection()
+        let result = try source.scan(
+            capture: false, window: { try ChromeMeet.selectedWindow(root) },
+            address: ChromeMeet.address, attribute: { AXRead.read($0, $1) }, frame: AXRead.controlFrame)
+        try Task.checkCancellation()
+        guard AXIsProcessTrusted() else { throw Failure.permission }
+        let tab = result.tab
+        return MeetReadiness(
+            identity: MeetTabIdentity(pid: pid, window: tab.window, document: tab.document, url: tab.url),
+            stage: result.stage)
+    }
+
+    func read() async throws -> [MeetCaption] {
+        let (_, root) = try connection()
         do {
-            let rows = try source.snapshot(
-                window: {
-                    guard let window = AXRead.element(root, kAXFocusedWindowAttribute)
-                        ?? AXRead.element(root, kAXMainWindowAttribute),
-                        AXRead.read(window, kAXMinimizedAttribute) as? Bool != true else { throw Failure.window }
-                    return window
-                },
+            var next = source
+            let rows = try next.snapshot(
+                window: { try ChromeMeet.selectedWindow(root) },
                 address: ChromeMeet.address,
                 attribute: { AXRead.read($0, $1) }, frame: AXRead.controlFrame)
             guard AXIsProcessTrusted() else { throw Failure.permission }
             try Task.checkCancellation()
+            // A single blank repaint must not retire every on-screen turn.
+            if rows.isEmpty, let previous, !previous.isEmpty, misses == 0 {
+                misses += 1
+                return previous
+            }
+            source = next
             misses = 0
             previous = rows
             return rows
@@ -50,7 +97,8 @@ actor MeetCaptionReader {
             guard AXIsProcessTrusted() else { throw Failure.permission }
             // Preserve the current turns through a short repaint. Returning []
             // would end them and duplicate their next in-place corrections.
-            guard source.bound, (error == .busy || error == .call), misses < 2 else { throw error }
+            guard let previous, [.busy, .call, .unavailable, .structure].contains(error), misses < 2
+            else { throw error }
             misses += 1
             return previous
         }
@@ -61,7 +109,7 @@ actor MeetCaptionReader {
 // without any permissions, browser or live call.
 struct MeetCaptionSource<Node: Hashable> {
     private typealias Failure = MeetCaptionReader.Failure
-    private struct Tab: Equatable {
+    struct Tab: Equatable {
         let window: Node
         let document: Node
         let url: URL
@@ -72,12 +120,19 @@ struct MeetCaptionSource<Node: Hashable> {
     }
     private var tab: Tab?
     private var ids = [Turn: String]()
-    var bound: Bool { tab != nil }
+    init(expected: Tab? = nil) { tab = expected }
 
     mutating func snapshot(
         window: () throws -> Node, address: (Node) -> URL?,
         attribute: (Node, String) -> Any?, frame: (Node) -> CGRect?
     ) throws -> [MeetCaption] {
+        try scan(capture: true, window: window, address: address, attribute: attribute, frame: frame).rows
+    }
+
+    mutating func scan(
+        capture: Bool, window: () throws -> Node, address: (Node) -> URL?,
+        attribute: (Node, String) -> Any?, frame: (Node) -> CGRect?
+    ) throws -> (tab: Tab, stage: MeetReadiness.Stage, rows: [MeetCaption]) {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.55
         var remaining = 1600
         func visit(_ depth: Int) throws {
@@ -113,59 +168,91 @@ struct MeetCaptionSource<Node: Hashable> {
             }
             try walk(current, depth: 0)
             guard docs.count == 1, let doc = docs.first else { throw Failure.document }
-            guard let url = address(doc), MeetRoom<Node>.isRoom(url) else { throw Failure.changed }
+            guard let url = address(doc), MeetRoom<Node>.isRoom(url)
+            else { throw tab == nil ? Failure.address : Failure.changed }
             let selected = Tab(window: current, document: doc, url: url)
             if let tab, selected != tab { throw Failure.changed }
             return selected
         }
 
         let current = try selected()
-        tab = current
+        if capture { tab = current }
         guard let viewport = frame(current.document) else { throw Failure.busy }
 
         // Meet exposes a named ARIA region. A generic live region, chat log,
         // CC button, embedded document or text mentioning captions cannot opt in.
         var panel: Node?
-        var inCall = false
+        var signals = Set<Signal>()
+        let excluded = Self.excluded
+        let captionLabels = Self.panelLabels
+        func panelStillVisible(_ node: Node) -> Bool {
+            let role = attribute(node, kAXRoleAttribute) as? String
+            let kind = attribute(node, kAXSubroleAttribute) as? String
+            let names = labels(node).map(Self.normalized).filter { !$0.isEmpty }
+            return (role == kAXGroupRole || role == kAXScrollAreaRole || role == "AXRegion")
+                && (role == "AXRegion" || kind == "AXLandmarkRegion" || kind == "AXDocumentRegion")
+                && !excluded.contains(kind ?? "") && !names.isEmpty && names.allSatisfy(captionLabels.contains)
+                && attribute(node, "AXHidden") as? Bool != true && attribute(node, "AXEditable") as? Bool != true
+        }
         func locate(_ node: Node, depth: Int) throws {
             try visit(depth)
             let role = attribute(node, kAXRoleAttribute) as? String
-            if role == kAXButtonRole || role == kAXPopUpButtonRole || role == "AXMenuButton" {
-                if labels(node).contains(where: { MeetControl.identify($0) == .leave }),
-                    attribute(node, "AXHidden") as? Bool != true, frame(node)?.intersects(viewport) == true
-                { inCall = true }
+            if role == kAXButtonRole || role == kAXPopUpButtonRole || role == "AXMenuButton"
+                || role == kAXCheckBoxRole || role == "AXSwitch" {
+                var names = labels(node)
+                if let help = attribute(node, kAXHelpAttribute) as? String { names.append(help) }
+                let markers = names.compactMap(Self.signal)
+                guard !markers.isEmpty, attribute(node, "AXHidden") as? Bool != true,
+                    frame(node)?.intersects(viewport) == true else { return }
+                signals.formUnion(markers)
                 return
             }
             guard role == kAXGroupRole || role == kAXScrollAreaRole || role == kAXToolbarRole
-                || role == kAXSplitGroupRole else { return }
+                || role == kAXSplitGroupRole || role == "AXRegion",
+                attribute(node, "AXHidden") as? Bool != true,
+                attribute(node, "AXEditable") as? Bool != true else { return }
             let subrole = attribute(node, kAXSubroleAttribute) as? String
-            switch subrole {
-            case "AXLandmarkRegion", "AXDocumentRegion":
-                let names = labels(node).map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                    .filter { !$0.isEmpty }
-                if !names.isEmpty && names.allSatisfy(Self.panelLabels.contains) {
-                    guard role == kAXGroupRole, attribute(node, "AXHidden") as? Bool != true,
-                        attribute(node, "AXEditable") as? Bool != true,
+            if let subrole, excluded.contains(subrole) { return }
+            if role == "AXRegion" || subrole == "AXLandmarkRegion" || subrole == "AXDocumentRegion" {
+                let names = labels(node).map(Self.normalized).filter { !$0.isEmpty }
+                if !names.isEmpty && names.allSatisfy(captionLabels.contains) {
+                    guard role != kAXToolbarRole, role != kAXSplitGroupRole,
                         frame(node)?.intersects(viewport) == true else { return }
                     guard panel == nil || panel == node else { throw Failure.ambiguous }
                     panel = node
                     return
                 }
-            case "AXApplicationLog", "AXApplicationDialog", "AXApplicationAlertDialog",
-                "AXDialog", "AXAlertDialog", "AXLandmarkComplementary", "AXApplicationStatus": return
-            default: break
+                // Ignore unrelated landmarks (especially chat). Meet can wrap
+                // the bottom toolbar in its own named control region.
+                guard names.allSatisfy(Self.controlRegions.contains) else { return }
             }
             for child in children(node) { try locate(child, depth: depth + 1) }
         }
         for node in children(current.document) { try locate(node, depth: 0) }
-        guard inCall else {
-            _ = try selected()
-            throw Failure.call
+        guard try selected() == current else { throw Failure.changed }
+        let stage: MeetReadiness.Stage
+        if signals.contains(.preview) {
+            stage = signals.contains(.call) ? .unavailable : .preview
+        } else if !signals.contains(.call) || signals.isSuperset(of: [.on, .off]) {
+            stage = .unavailable
+        } else if signals.contains(.off) {
+            stage = .captionsOff  // Stale rows can outlive the user's click on CC.
+        } else {
+            stage = panel != nil || signals.contains(.on) ? .ready : .unavailable
+        }
+        guard capture else { return (current, stage, []) }
+        switch stage {
+        case .preview: throw Failure.preview
+        case .captionsOff: throw Failure.captionsOff
+        case .unavailable: throw signals.contains(.call) ? Failure.unavailable : Failure.call
+        case .ready: break
         }
 
         var next = [Turn: String]()
         var result = [MeetCaption]()
-        if let panel, let bounds = frame(panel) {
+        if let panel {
+            guard let bounds = frame(panel), bounds.intersects(viewport),
+                panelStillVisible(panel) else { throw Failure.busy }
             let clip = viewport.intersection(bounds)
             // Each turn is a header (optional avatar + name) and the mutable
             // utterance. Chromium sometimes flattens the header or the text.
@@ -192,7 +279,7 @@ struct MeetCaptionSource<Node: Hashable> {
             let rows = try children(panel).suffix(64).compactMap { try branch($0, depth: 0) }
             func append(_ row: Branch) {
                 guard row.children.count == 2, let speaker = row.children.first?.singleText,
-                    speaker.count <= 100, let text = row.children.last?.singleText else {
+                    speaker.count <= 100, let text = row.children.last?.captionText else {
                     for child in row.children { append(child) }
                     return
                 }
@@ -211,15 +298,57 @@ struct MeetCaptionSource<Node: Hashable> {
             } else {
                 for row in rows { append(row) }
             }
+            guard panelStillVisible(panel) else { throw Failure.busy }
+            if !rows.isEmpty && result.isEmpty { throw Failure.structure }
         }
         // Chrome can switch tabs or replace the document during a slow read.
         // Discard the entire snapshot in that case, including any partial rows.
         guard try selected() == current else { throw Failure.changed }
         ids = next
-        return result
+        return (current, stage, result)
     }
 
-    private static var panelLabels: Set<String> {
+    private enum Signal { case call, preview, on, off }
+
+    static func normalized(_ raw: String) -> String {
+        let visible = raw.unicodeScalars.filter { $0.properties.generalCategory != .format }
+        return String(visible).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    // Only explicit control labels identify the state. The plain name
+    // "Captions" on a button doesn't tell us whether the user has enabled it.
+    private static func signal(_ raw: String) -> Signal? {
+        let name = normalized(raw)
+        let ccLabel = name.replacingOccurrences(
+            of: #"\s*[（(]\s*c\s*[)）]$"#,
+            with: "", options: .regularExpression)
+        switch ccLabel {
+        case "turn on captions", "turn on closed captions", "show captions", "enable captions", "captions off",
+            "开启字幕", "打开字幕", "启用字幕", "显示字幕", "開啟字幕", "啟用字幕", "顯示字幕":
+            return .off
+        case "turn off captions", "turn off closed captions", "hide captions", "disable captions", "captions on",
+            "关闭字幕", "停用字幕", "隐藏字幕", "關閉字幕", "隱藏字幕":
+            return .on
+        default:
+            switch MeetControl.identify(name) {
+            case .leave: return .call
+            case .join, .request, .transfer: return .preview
+            default: return nil
+            }
+        }
+    }
+
+    private static var excluded: Set<String> {
+        ["AXApplicationLog", "AXApplicationDialog", "AXApplicationAlertDialog",
+         "AXDialog", "AXAlertDialog", "AXLandmarkComplementary", "AXApplicationStatus"]
+    }
+
+    private static var controlRegions: Set<String> {
+        ["meeting controls", "call controls", "meeting toolbar", "meeting", "会议控件", "会议控制",
+         "會議控制項", "通话控制", "通話控制項", "会议", "會議"]
+    }
+
+    static var panelLabels: Set<String> {
         ["captions", "live captions", "closed captions", "translated captions",
          "字幕", "实时字幕", "即時字幕", "翻译字幕", "翻譯字幕"]
     }
@@ -230,6 +359,11 @@ struct MeetCaptionSource<Node: Hashable> {
         var children: [Branch] = []
         var singleText: String? {
             children.count == 1 ? children.first?.singleText : text
+        }
+        var captionText: String? {
+            if let singleText { return singleText }
+            guard !children.isEmpty, children.allSatisfy({ $0.text != nil }) else { return nil }
+            return children.compactMap(\.text).joined(separator: " ")
         }
     }
 }

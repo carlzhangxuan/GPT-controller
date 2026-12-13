@@ -52,6 +52,21 @@ final class MeetRoomTests: XCTestCase {
         }
     }
 
+    func testLocalizedLeaveControlsOnlyIdentifyTheCall() throws {
+        for label in ["Leave the call", "Leave this call (⌘ + ⇧ + Q)", "离开会议", "離開會議",
+            "退出会议（Command + Shift + Q）", "退出會議", "退出通話", "结束通话", "結束通話"] {
+            let kind = try XCTUnwrap(MeetControl.identify(label), label)
+            XCTAssertEqual(kind, .leave)
+            let marker = Page.Button(node: 4, kind: kind)
+            let room = try XCTUnwrap(page([mic, camera, marker]))
+            XCTAssertEqual(room.stage, .call)
+            for action in PadAction.allCases { XCTAssertNotEqual(room.plan(action), .press(marker)) }
+        }
+        for other in ["Join now (⌘Q)", "立即加入（⌘⇧Q）", "Leave this call and join", "离开会议并加入"] {
+            XCTAssertNil(MeetControl.identify(other), other)
+        }
+    }
+
     func testDeviceSelectorsAndTransferPreviewCannotMoveACall() throws {
         let buttons = try ["关闭麦克风", "关闭摄像头", "麦克风: USB Mic", "摄像头: USB Camera", "在此处切换"]
             .enumerated().map { Page.Button(node: $0.offset, kind: try XCTUnwrap(MeetControl.identify($0.element))) }

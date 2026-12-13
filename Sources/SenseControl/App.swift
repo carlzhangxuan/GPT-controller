@@ -31,12 +31,13 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         panel = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 798, height: 548),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        panel.identifier = ChromeMeet.panelIdentifier
         panel.title = "Sense control"
         panel.delegate = self
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.contentView = NSHostingView(rootView: PanelView(service: service))
-        service.rebuttal.observePanel(panel)
+        service.observePanel(panel)
         panel.isReleasedWhenClosed = false
         panel.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

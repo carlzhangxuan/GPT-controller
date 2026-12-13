@@ -13,7 +13,7 @@ enum SpeechLanguage: String, CaseIterable {
     var locale: Locale { Locale(identifier: self == .english ? "en-US" : "zh-CN") }
 }
 
-struct TranscriptSelection {
+struct TranscriptSelection: Equatable {
     private(set) var anchor: UUID?
     private(set) var end: UUID?
     var preceding = 2
@@ -68,33 +68,68 @@ final class RebuttalSession: ObservableObject {
         }
     }
     @Published var language = SpeechLanguage.english
-    @Published var selection = TranscriptSelection()
+    @Published var selection = TranscriptSelection() {
+        didSet { if selection != oldValue { resetReply() } }
+    }
+    @Published var wording = RebuttalTone.gentle {
+        didSet { if wording != oldValue { resetReply() } }
+    }
+    @Published var model = ReplyModel.standard {
+        didSet { if model != oldValue { resetReply() } }
+    }
+    @Published private(set) var reply = ReplyState.idle
+    private var replyTask: Task<Void, Never>?
+    private var requested: ReplyInput?
+    private(set) var capturedTab: MeetTabIdentity?
+    var replyInput: ReplyInput? {
+        excerpt.map { ReplyInput(excerpt: $0, wording: wording, model: model) }
+    }
+    typealias Generate = (String, String?) async throws -> String
+
+    // Explicit generation only. A correction to the quoted text invalidates
+    // the draft. Unrelated new speech must not interrupt an in-flight reply.
+    func generate(using generate: @escaping Generate = CodexReplyClient().generate) {
+        guard reply != .generating, let input = replyInput else { return }
+        requested = input
+        reply = .generating
+        replyTask = Task { @MainActor [weak self] in
+            do {
+                try Task.checkCancellation()
+                let answer = try await generate(input.prompt(), input.model.cliName)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                try Task.checkCancellation()
+                guard !answer.isEmpty else { throw ReplyError.empty }
+                self?.reply = .ready(answer)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.reply = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func resetReply() {
+        replyTask?.cancel()
+        replyTask = nil
+        requested = nil
+        if reply != .idle { reply = .idle }
+    }
+
     private var transcript = MeetTranscript()
     private var polling: Task<Void, Never>?
     private var speech: LocalSpeech?
-    private var panelEvents = Set<AnyCancellable>()
 
     var active: Bool { state == .starting || state == .waiting || state == .live }
     var excerpt: TranscriptExcerpt? { selection.excerpt(in: lines) }
 
-    // Closing the panel does not terminate a menu bar application. Restrict
-    // cleanup to this window so dismissing a sheet cannot wipe the transcript.
-    func observePanel(_ panel: NSWindow) {
-        let center = NotificationCenter.default
-        center.publisher(for: NSWindow.willCloseNotification, object: panel)
-            .sink { [weak self] _ in self?.clear() }.store(in: &panelEvents)
-        center.publisher(for: NSWindow.willMiniaturizeNotification, object: panel)
-            .merge(with: center.publisher(for: NSApplication.didHideNotification))
-            .sink { [weak self] _ in self?.stop() }.store(in: &panelEvents)
+    func startMeet(in target: MeetTabIdentity) {
+        let reader = MeetCaptionReader(expected: target)
+        startMeet(target: target) { try await reader.read() }
     }
 
-    func startMeet(
-        read: @escaping () async throws -> [MeetCaption] = {
-            [reader = MeetCaptionReader()] in try await reader.read()
-        }
-    ) {
+    func startMeet(target: MeetTabIdentity? = nil, read: @escaping () async throws -> [MeetCaption]) {
         guard !active, source == .meet else { return }
         clear()
+        capturedTab = target
         state = .starting
         polling = Task { @MainActor [weak self] in
             do {
@@ -130,6 +165,7 @@ final class RebuttalSession: ObservableObject {
         transcript.ingest(snapshot, at: Date())
         guard lines != transcript.lines else { return }
         lines = transcript.lines
+        if let requested, requested != replyInput { resetReply() }
         if selection.anchor != nil && excerpt == nil { selection = TranscriptSelection() }
     }
 
@@ -139,6 +175,7 @@ final class RebuttalSession: ObservableObject {
     }
 
     func stop() {
+        if reply == .generating { resetReply() }
         polling?.cancel()
         polling = nil
         speech?.stop()
@@ -149,12 +186,15 @@ final class RebuttalSession: ObservableObject {
 
     func clear() {
         stop()
+        resetReply()
+        capturedTab = nil
         state = .idle
         lines = []
         selection = TranscriptSelection()
     }
 
     deinit {
+        replyTask?.cancel()
         polling?.cancel()
         speech?.stop()
     }
