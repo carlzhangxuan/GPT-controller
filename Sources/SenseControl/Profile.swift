@@ -4,6 +4,26 @@ import UniformTypeIdentifiers
 
 enum TriggerMode: String, Codable { case toggle, hold, buttons }
 
+struct QueueMapping: Codable, Equatable {
+    var holdSendMilliseconds: Int
+    var steerLabels: [String]
+    var rowLabels: [String]
+
+    func validate() throws {
+        let labels = steerLabels + rowLabels
+        guard holdSendMilliseconds == 0 || (250...2000).contains(holdSendMilliseconds),
+            !steerLabels.isEmpty, !rowLabels.isEmpty, labels.count <= 64,
+            labels.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count < 120 }),
+            Set(labels.map { $0.lowercased() }).count == labels.count,
+            steerLabels.allSatisfy({ name in
+                !["send", "submit", "delete", "cancel", "retry", "dictate"].contains {
+                    name.lowercased().contains($0)
+                }
+            })
+        else { throw MappingProfile.Invalid(reason: "Check the Steer delay and queued message button names.") }
+    }
+}
+
 struct MappingProfile: Codable, Equatable {
     var schema: Int
     var name: String
@@ -15,6 +35,9 @@ struct MappingProfile: Codable, Equatable {
     var shortcuts: [String: String]
     var commands: [String: PadAction]
     var dictationLabels: [String: [String]]
+    // Profiles exported before 1.3 inherit the bundled queue controls.
+    var queuedMessage: QueueMapping?
+    var steering: QueueMapping { queuedMessage ?? Self.builtIn.queuedMessage! }
 
     static let builtIn: MappingProfile = {
         var resource = Bundle.main.url(forResource: "ChatGPT", withExtension: "json")
@@ -26,7 +49,9 @@ struct MappingProfile: Codable, Equatable {
                     "ChatGPT.json")
             }
         #endif
-        guard let resource, let data = try? Data(contentsOf: resource), let profile = try? decode(data) else {
+        guard let resource, let data = try? Data(contentsOf: resource), let profile = try? decode(data),
+            profile.queuedMessage != nil
+        else {
             fatalError("Missing or invalid bundled mapping profile.")
         }
         return profile
@@ -65,6 +90,7 @@ struct MappingProfile: Codable, Equatable {
         guard shortcut(.talk) != shortcut(.send), shortcut(.cancel) != shortcut(.send) else {
             throw Invalid(reason: "Dictation and cancel cannot use the send shortcut.")
         }
+        try queuedMessage?.validate()
         for (raw, labels) in dictationLabels {
             guard DictationButton(rawValue: raw) != nil,
                 labels.allSatisfy({ label in
@@ -88,7 +114,7 @@ struct MappingProfile: Codable, Equatable {
 extension PadAction {
     var usesShortcut: Bool {
         switch self {
-        case .open, .click, .pointer, .none: return false
+        case .open, .click, .pointer, .none, .steer: return false
         default: return true
         }
     }
@@ -106,6 +132,8 @@ extension Preferences {
     }
     func exportProfile() -> MappingProfile {
         var result = profile
+        result.queuedMessage = profile.steering
+        result.queuedMessage?.holdSendMilliseconds = holdSendMilliseconds
         for key in PadKey.allCases { result.buttons[key.rawValue] = self[key] }
         for action in PadAction.allCases where action.usesShortcut {
             if let custom = shortcutOverrides?[action.rawValue] {

@@ -30,7 +30,7 @@ final class SenseControlTests: XCTestCase {
     }
     func testLegacyMappingsSurviveTheNativeVoiceUpgrade() throws {
         let data = Data(
-            #"{"enabled":true,"language":"zh-CN","offline":true,"sendKey":"Return","openApp":"com.openai.codex","allowBoth":true,"checkFocus":true,"pointerSpeed":750,"deadZone":0.19,"invertScroll":false,"bindings":{"r2":"delete","l3":"talk"}}"#
+            #"{"enabled":true,"language":"en-US","offline":true,"sendKey":"Return","openApp":"com.openai.codex","allowBoth":true,"checkFocus":true,"pointerSpeed":750,"deadZone":0.19,"invertScroll":false,"bindings":{"r2":"delete","l3":"talk"}}"#
                 .utf8)
         let p = try JSONDecoder().decode(Preferences.self, from: data)
         XCTAssertEqual(p[.l3], .talk)
@@ -52,7 +52,7 @@ final class SenseControlTests: XCTestCase {
     func testKeymapSearch() {
         let p = Preferences()
         let map = ChatKeymap()
-        for term in ["r2", "dictate", "VOICE", "mic", "语音", "Cmd+Shift+D", "⇧⌘D", "⌘⇧D"] {
+        for term in ["r2", "dictate", "VOICE", "mic", "speech", "Cmd+Shift+D", "⇧⌘D", "⌘⇧D"] {
             XCTAssertTrue(map.matches(term, key: .r2, prefs: p), term)
         }
         XCTAssertFalse(map.matches("Send", key: .r2, prefs: p))
@@ -196,7 +196,7 @@ final class SenseControlTests: XCTestCase {
         }
         XCTAssertEqual(DictationButton(label: "Dictate"), .start)
         XCTAssertEqual(DictationButton(label: "Stop dictation"), .stop)
-        XCTAssertEqual(DictationButton(label: "取消听写"), .cancel)
+        XCTAssertEqual(DictationButton(label: "Cancel dictation"), .cancel)
     }
     func testReleaseAndCancelAreSeparateCommands() {
         let idle = DictationPlan(buttons: [.start], supportsShortcut: true)

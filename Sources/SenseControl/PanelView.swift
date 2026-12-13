@@ -40,6 +40,26 @@ struct PanelView: View {
         return service.keymap.shortcut(.talk, prefs)?.title ?? "Dictate button"
     }
     private var source: String { service.keymap.source(.talk, prefs) }
+    private var steerHint: String {
+        if let key = prefs.key(.send), prefs.holdSendMilliseconds > 0 {
+            return "Tap \(key) to send. If queued, hold \(key) again to Steer."
+        }
+        return "Release to stop dictation. Check the draft before sending."
+    }
+    private var steerSetting: some View {
+        HStack {
+            Text("Hold Send to Steer")
+            Spacer()
+            Picker("Hold Send to Steer", selection: $service.prefs.holdSendMilliseconds) {
+                Text("Off").tag(0)
+                ForEach(
+                    Set([350, 500, 750, 1000, prefs.holdSendMilliseconds]).sorted().filter { $0 > 0 }, id: \.self
+                ) { ms in
+                    Text("\(ms) ms").tag(ms)
+                }
+            }.labelsHidden().frame(width: 104)
+        }.frame(height: 26).help("Press the Steer button on a queued message in ChatGPT.")
+    }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -121,7 +141,7 @@ struct PanelView: View {
                     Spacer()
                     hint(.cancel, "Cancel")
                 }
-                Text("Release to stop dictation. Check the draft before sending.")
+                Text(steerHint)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
             VStack(spacing: 14) {
@@ -244,9 +264,14 @@ struct PanelView: View {
                 HStack(alignment: .top, spacing: 16) {
                     bindingList(Array(matchedKeys.prefix(9)))
                     if matchedKeys.count > 9 {
-                        bindingList(Array(matchedKeys.dropFirst(9)))
+                        bindingList(Array(matchedKeys.dropFirst(9)), showSteer: true)
                     } else {
                         Card {
+                            if matchedKeys.contains(where: { prefs[$0] == .send || prefs[$0] == .steer }) {
+                                steerSetting
+                                Text(steerHint).font(.callout).foregroundStyle(.secondary)
+                                Divider()
+                            }
                             Text("Edit a mapping").font(.headline)
                             Text(
                                 "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
@@ -263,7 +288,7 @@ struct PanelView: View {
             Spacer(minLength: 0)
         }
     }
-    private func bindingList(_ keys: [PadKey]) -> some View {
+    private func bindingList(_ keys: [PadKey], showSteer: Bool = false) -> some View {
         Card {
             VStack(spacing: 8) {
                 ForEach(keys) { key in
@@ -280,7 +305,10 @@ struct PanelView: View {
                                     service.status = ""
                                 })
                         ) {
-                            ForEach(PadAction.allCases) { item in Text(item.name).tag(item) }
+                            ForEach(PadAction.allCases) { item in
+                                Text(item == .send && prefs.holdSendMilliseconds > 0 ? "Send / Steer" : item.name)
+                                    .tag(item)
+                            }
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
                         if action.usesShortcut {
@@ -299,6 +327,7 @@ struct PanelView: View {
                         }
                     }.frame(height: 26)
                 }
+                if showSteer { steerSetting }
             }
         }
     }
@@ -307,6 +336,7 @@ struct PanelView: View {
         case .pointer: return "Sticks"
         case .click: return "Mouse"
         case .open: return "Hold 0.8 s"
+        case .steer: return "Queue"
         default: return "—"
         }
     }
@@ -357,6 +387,9 @@ struct PanelView: View {
                     Spacer()
                     Button(service.keymap.shortcut(.send, prefs)?.title ?? "Set key") { service.editing = .send }
                 }
+                steerSetting
+                Text("Hold again to Steer a queued message into the current reply. This works in ChatGPT only.")
+                    .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Toggle("Require a focused text field", isOn: $service.prefs.checkFocus)
                 Text(
                     "Use this check for editing and sending. Dictation can start without clicking the message field first."

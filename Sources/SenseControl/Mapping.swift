@@ -2,7 +2,7 @@ import ControllerCore
 import Foundation
 
 enum PadAction: String, Codable, CaseIterable, Identifiable {
-    case none, talk, send, cancel, lineBreak, delete, undo, redo, pointer, click, open
+    case none, talk, send, steer, cancel, lineBreak, delete, undo, redo, pointer, click, open
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
     var id: String { rawValue }
     var name: String {
@@ -10,6 +10,7 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .none: return "Unassigned"
         case .talk: return "Hold to dictate"
         case .send: return "Send"
+        case .steer: return "Steer queued"
         case .cancel: return "Cancel"
         case .lineBreak: return "New line"
         case .delete: return "Backspace"
@@ -49,6 +50,11 @@ struct Preferences: Equatable, Codable {
     var summonForDictation: Bool?
     var shortcutOverrides: [String: Shortcut]?
     var canSummon: Bool { summonForDictation ?? true }
+    var holdSendOverride: Int?
+    var holdSendMilliseconds: Int {
+        get { holdSendOverride ?? profile.steering.holdSendMilliseconds }
+        set { holdSendOverride = newValue }
+    }
     var sendKey = SendKey.enter
     var openApp = MappingProfile.builtIn.primaryBundle
     var allowBoth = true

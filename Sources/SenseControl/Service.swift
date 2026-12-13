@@ -28,6 +28,7 @@ final class Service: ObservableObject {
     private var gate = VoiceGate()
     private var pressed = PressTracker<PadAction>()
     private var composer: Composer?
+    private var sendPress = TimedPress<Composer>()
     private var recordingSince: Double = 0
     private var observers: [NSObjectProtocol] = []
     private var summon: DispatchWorkItem?
@@ -46,6 +47,7 @@ final class Service: ObservableObject {
             {
                 [weak self] note in
                 guard let self else { return }
+                self.sendPress.cancel()
                 self.pointer.stop()
                 self.pointerKey = nil
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -103,6 +105,12 @@ final class Service: ObservableObject {
             status = "No voice override found. Using ChatGPT defaults."
         }
     }
+    // A controller event must never display an authorization prompt or open System Settings.
+    private func hasControlAccess() -> Bool {
+        refresh()
+        if !access { status = "Accessibility is off. Open Settings in Overview." }
+        return access
+    }
     func openAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
         _ = AXIsProcessTrustedWithOptions(opts as CFDictionary)
@@ -119,6 +127,7 @@ final class Service: ObservableObject {
     }
     private func resetInput() {
         interrupt()
+        sendPress.cancel()
         pressed = PressTracker<PadAction>()
         keys = []
         lastKey = nil
@@ -139,6 +148,7 @@ final class Service: ObservableObject {
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
         if !down {
+            if action == .send { resolveSend(sendPress.release(key, now: now)) }
             if action == .talk { release(key) }
             if action == .open { summon?.cancel() }
             if key == pointerKey {
@@ -148,6 +158,7 @@ final class Service: ObservableObject {
             return
         }
         guard prefs.enabled, action != .none, editing == nil else { return }
+        sendPress.cancel()
         if action == .cancel && phase != .idle {
             interrupt()
             return
@@ -168,10 +179,7 @@ final class Service: ObservableObject {
             return
         }
         guard let pid = activePID else { return }
-        guard AXIsProcessTrusted() else {
-            report("Enable Accessibility for Sense control.")
-            return
-        }
+        guard hasControlAccess() else { return }
         if action == .pointer {
             pointerKey = key
             pointer.start(pid: pid, prefs: prefs)
@@ -181,6 +189,50 @@ final class Service: ObservableObject {
             pointer.click()
             return
         }
+        if action == .send || action == .steer {
+            guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid else {
+                return
+            }
+            let modern = front.bundleIdentifier == prefs.profile.primaryBundle
+            let target = Composer(front, prefs: prefs, map: modern ? keymap : ChatKeymap())
+            if action == .steer {
+                steer(target)
+            } else if modern && prefs.holdSendMilliseconds > 0 {
+                let duration = Double(prefs.holdSendMilliseconds) / 1000
+                let token = sendPress.begin(key, now: now, duration: duration, context: target)
+                DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+                    guard let self else { return }
+                    self.resolveSend(self.sendPress.timeout(token))
+                }
+            } else {
+                keyboard(.send, pid: pid, target: target)
+            }
+            return
+        }
+        keyboard(action, pid: pid)
+    }
+
+    private func resolveSend(_ result: TimedPress<Composer>.Result?) {
+        guard let result, phase == .idle, editing == nil, activePID == result.context.pid,
+            hasControlAccess(), result.context.hasOriginalWindow
+        else { return }
+        switch result.gesture {
+        case .tap: keyboard(.send, pid: result.context.pid, target: result.context)
+        case .hold: steer(result.context)
+        }
+    }
+
+    private func steer(_ target: Composer) {
+        guard FocusTarget.acceptsInput(pid: target.pid, strict: false) else { return }
+        switch target.steerQueued() {
+        case .pressed: status = "Steer requested for the queued message."
+        case .unavailable: report("No queued message with an available Steer button.")
+        case .busy: report("Wait for ChatGPT to finish dictation.")
+        case .uncertain: report("Check the queue in ChatGPT before trying again.")
+        }
+    }
+
+    private func keyboard(_ action: PadAction, pid: pid_t, target: Composer? = nil) {
         let strict = prefs.checkFocus && action != .newChat && action != .cancel
         guard FocusTarget.acceptsInput(pid: pid, strict: strict) else {
             report("Click the ChatGPT message field first.")
@@ -195,12 +247,13 @@ final class Service: ObservableObject {
         }
         if action == .send {
             guard gate.allowSend(now: now) else { return }
-            if let front = NSWorkspace.shared.frontmostApplication,
-                Composer(front, prefs: prefs, map: map).inspect().busy
-            {
+            guard let target else { return }
+            if target.inspect().busy {
                 report("Wait for ChatGPT to finish dictation.")
                 return
             }
+            guard target.hasOriginalWindow else { return }
+            status = ""
         }
         stroke.post(to: pid)
     }
@@ -232,10 +285,7 @@ final class Service: ObservableObject {
         let front = NSWorkspace.shared.frontmostApplication
         let permitted = prefs.permits(front?.bundleIdentifier)
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
-        guard AXIsProcessTrusted() else {
-            report("Enable Accessibility for Sense control.")
-            return
-        }
+        guard hasControlAccess() else { return }
         guard let token = gate.start(key) else { return }
         pointer.stop()
         phase = gate.phase

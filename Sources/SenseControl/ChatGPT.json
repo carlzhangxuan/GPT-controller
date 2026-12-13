@@ -23,11 +23,16 @@
     "composer.submit": "send",
     "newThread": "newChat"
   },
+  "queuedMessage": {
+    "holdSendMilliseconds": 500,
+    "steerLabels": ["Steer"],
+    "rowLabels": ["Delete queued message", "Queued message actions"]
+  },
   "dictationLabels": {
-    "start": ["Dictate","Dictate a message","Start dictation","Dictation","听写","开始听写","语音输入","聽寫","開始聽寫","音声入力","Diktieren","Dicter","Dictar","Dettatura"],
-    "starting": ["Starting dictation; click to cancel","Starting dictation…","正在启动听写…"],
-    "stop": ["Stop dictation","Finish dictation","Stop dictating","停止听写","结束听写","停止聽寫","結束聽寫","停止语音输入","音声入力を停止","Diktat beenden","Arrêter la dictée","Detener dictado"],
-    "cancel": ["Cancel dictation","取消听写","取消聽寫","取消语音输入","音声入力をキャンセル","Diktat abbrechen","Annuler la dictée","Cancelar dictado"],
-    "processing": ["Finishing dictation","Cancel transcription","正在完成听写","取消转写","取消转录"]
+    "start": ["Dictate","Dictate a message","Start dictation","Dictation"],
+    "starting": ["Starting dictation; click to cancel","Starting dictation…"],
+    "stop": ["Stop dictation","Finish dictation","Stop dictating"],
+    "cancel": ["Cancel dictation"],
+    "processing": ["Finishing dictation","Cancel transcription"]
   }
 }

@@ -181,3 +181,102 @@ final class Composer {
         return perform(command, starting: false)
     }
 }
+
+// Both the draft submit button and a queued item can say "Steer". Only accept a
+// button grouped with queue-specific actions. Never infer a match from chat text.
+struct QueueControls<Node: Hashable> {
+    enum Match {
+        case enabled(Node)
+        case disabled
+    }
+    private let actions: Set<String>
+    private let markers: Set<String>
+    private var seenMarkers = Set<Node>()
+    private var candidates = [Node: Match]()
+    init(_ config: QueueMapping) {
+        actions = Set(config.steerLabels.map { $0.lowercased() })
+        markers = Set(config.rowLabels.map { $0.lowercased() })
+    }
+
+    mutating func visit(_ button: Node, names: [String], enabled: Bool, group: Node) -> Match? {
+        let labels = Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+        if !markers.isDisjoint(with: labels) {
+            seenMarkers.insert(group)
+            return candidates[group]
+        } else if !actions.isDisjoint(with: labels) {
+            let match: Match = enabled ? .enabled(button) : .disabled
+            if seenMarkers.contains(group) { return match }
+            if candidates[group] == nil { candidates[group] = match }
+        }
+        return nil
+    }
+}
+
+extension Composer {
+    var hasOriginalWindow: Bool {
+        guard app.isActive, !app.isTerminated, let window,
+            let current = Self.element(root, kAXFocusedWindowAttribute)
+        else { return false }
+        return CFEqual(window, current)
+    }
+
+    enum SteerResult { case pressed, unavailable, busy, uncertain }
+    func steerQueued() -> SteerResult {
+        guard app.bundleIdentifier == profile.primaryBundle, hasOriginalWindow, let window else {
+            return .unavailable
+        }
+        var controls = QueueControls<AXUIElement>(profile.steering)
+        let until = ProcessInfo.processInfo.systemUptime + 0.24
+        var visited = Set<AXUIElement>()
+        var match: QueueControls<AXUIElement>.Match?
+        var done: Bool { match != nil || visited.count >= 420 || ProcessInfo.processInfo.systemUptime >= until }
+
+        func scan(_ node: AXUIElement, group: AXUIElement? = nil, depth: Int = 0) {
+            guard !done, depth < 36, visited.insert(node).inserted else { return }
+            let role = Self.read(node, kAXRoleAttribute) as? String
+            if role == kAXButtonRole {
+                guard let group else { return }
+                let labels = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
+                    Self.read(node, $0) as? String
+                }
+                match = controls.visit(
+                    node, names: labels, enabled: Self.read(node, kAXEnabledAttribute) as? Bool != false,
+                    group: group)
+                return
+            }
+            if role == kAXStaticTextRole || role == kAXTextAreaRole || role == kAXTextFieldRole
+                || role == kAXImageRole || role == "AXLink"
+            {
+                return
+            }
+            guard let children = Self.read(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
+            // Ignore single-child wrappers, but never pair buttons from different rows.
+            let row = children.count > 1 ? node : group
+            // The last queued item normally sits closest to the composer.
+            for child in children.reversed().prefix(100) {
+                scan(child, group: row, depth: depth + 1)
+                if done { break }
+            }
+        }
+        if var child = Self.element(root, kAXFocusedUIElementAttribute) {
+            for _ in 0..<10 {
+                guard !done, let parent = Self.element(child, kAXParentAttribute),
+                    !CFEqual(parent, root)
+                else { break }
+                scan(parent)
+                if CFEqual(parent, window) { break }
+                child = parent
+            }
+        }
+        if !done { scan(window) }
+        guard case .enabled(let button) = match, hasOriginalWindow else { return .unavailable }
+        guard !inspect().busy, hasOriginalWindow else { return .busy }
+        guard Self.read(button, kAXEnabledAttribute) as? Bool != false else { return .unavailable }
+        // Never retry a timeout or fall back to a keystroke that might submit a second draft.
+        switch AXUIElementPerformAction(button, kAXPressAction as CFString) {
+        case .success: return .pressed
+        case .cannotComplete: return .uncertain
+        default: return .unavailable
+        }
+    }
+}

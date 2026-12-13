@@ -123,9 +123,11 @@ struct ChatKeymap {
         let action = prefs[key]
         let shortcut = shortcut(action, prefs)
         let aliases: [PadAction: String] = [
-            .talk: "GPT voice mic microphone speech talk dictate dictation 语音 听写 麦克风 录音",
-            .send: "submit enter 发送", .cancel: "cancel escape 取消", .lineBreak: "newline linebreak 换行",
-            .pointer: "mouse stick scroll 摇杆 鼠标", .delete: "erase 删除", .open: "launch 打开",
+            .talk: "GPT voice mic microphone speech talk dictate dictation",
+            .steer: "queue queued message steer",
+            .send: prefs.holdSendMilliseconds > 0 ? "submit enter hold steer queue" : "submit enter",
+            .cancel: "cancel escape", .lineBreak: "newline linebreak",
+            .pointer: "mouse stick scroll", .delete: "erase", .open: "launch",
         ]
         func normalize(_ value: String) -> String {
             value.lowercased().replacingOccurrences(of: "command", with: "cmd").replacingOccurrences(
@@ -135,7 +137,7 @@ struct ChatKeymap {
         }
         let values = [
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
-            aliases[action] ?? "",
+            aliases[action] ?? "", key == .cross ? "x" : "",
         ]
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")
@@ -163,6 +165,7 @@ extension Preferences {
     }
     mutating func restoreDefaults() {
         bindings = [:]
+        holdSendOverride = nil
         shortcutOverrides = nil
         sendKey = .enter
     }
