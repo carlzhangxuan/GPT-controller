@@ -79,6 +79,12 @@ struct ChatKeymap {
     var overrides: [PadAction: Shortcut] = [:]
     var unavailable = Set<PadAction>()
     var readError = false
+    func canPressDraftSend(_ prefs: Preferences) -> Bool {
+        prefs.application == .chatGPT && !readError && prefs.sendKey == .enter
+            && prefs.shortcutOverrides?[PadAction.send.rawValue] == nil
+            && overrides[.send] == nil && !unavailable.contains(.send)
+            && prefs.profile.shortcut(.send) == Shortcut(KeyStroke(kVK_Return))
+    }
     static func load(profile: MappingProfile = .builtIn) -> ChatKeymap {
         let fm = FileManager.default
         let home =

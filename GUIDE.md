@@ -8,7 +8,7 @@ The controller menu and **Settings** show the installed version and build number
 
 Starting with 1.11.0, the GitHub build checks once a day for a signed update and downloads it in the background. Quit Sense control from its menu to install a ready update. Closing the panel leaves the app running. Turn off **Install updates on quit** to review updates before installing. You can also turn off automatic checks and use **Check for Updates…** manually. These settings apply to every profile.
 
-People using 1.10.0 or earlier need to [download the first update-enabled version](https://github.com/carlzhangxuan/GPT-controller/releases/latest) once it becomes available. A change of app signature can require another Accessibility approval on macOS.
+People using 1.10.0 or earlier need to [download the update-enabled version](https://github.com/carlzhangxuan/GPT-controller/releases/latest) once. A change of app signature can require another Accessibility approval on macOS.
 
 ## Select a profile
 
@@ -54,7 +54,9 @@ The card and the main draft can be visible at the same time. Sense control ident
 
 ## Automatic focus
 
-Sense control asks ChatGPT to focus its message field before dictation, after transcription and before sending. It uses the field identifier, accessible name or a multiline editor near the Dictate button. It requests the [Electron accessibility tree](https://www.electronjs.org/docs/latest/tutorial/accessibility) when available. If the field is unavailable, dictation can still use the configured shortcut. With the default focus check, Send requires a known composer or an editable field.
+Sense control asks ChatGPT to focus its message field before dictation, after transcription and before sending. It uses the field identifier, accessible name or a multiline editor near the Dictate button. It requests the [Electron accessibility tree](https://www.electronjs.org/docs/latest/tutorial/accessibility) when available. If the field is unavailable, dictation can still use the configured shortcut.
+
+With the default Send mapping, if the editor cannot take focus, **×** can use the single visible **Send** or **Queue** button next to **Dictate** in the same window. Custom shortcuts keep their keyboard behavior. Sense control never follows a Send button press with a second submission. Question cards keep their own controls.
 
 With **Bring ChatGPT forward from other apps** enabled, □ can restore a running ChatGPT window. For up to a minute after a completed dictation, Send can return to the same ChatGPT window. Turn this off while gaming. Steer is for the primary ChatGPT desktop app.
 
@@ -63,7 +65,7 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 | Controller | Action | Default Mac input |
 | --- | --- | --- |
 | R2 | Start dictation on press, stop on release | ⇧⌘D twice, once per edge |
-| Tap × | Submit a question answer or send the draft | Card button or Return |
+| Tap × | Submit a question answer or send the draft | Card button, Return or verified Send button |
 | Tap □ | Steer the queued message | Steer button |
 | ○ | Cancel the current recording, or escape | Cancel dictation or Esc |
 | △ | New line | Shift + Return |
@@ -169,6 +171,7 @@ The [bundled ChatGPT profile](Sources/SenseControl/ChatGPT.json) includes all 17
 | Dictation button names | The relevant array in `dictationLabels` |
 | Question card | `questionCard.fields`, `questionCard.markers` and `questionCard.actions` |
 | Message field | `composerFields.identifiers` and `composerFields.labels` |
+| Draft button fallback | `composerFields.sendLabels` lists the exact Send and Queue button names. An empty or missing list disables this fallback. |
 | Optional hold delay | `queuedMessage.holdSendMilliseconds` from 250 to 2000, or 0 to disable |
 | Steer activation | `queuedMessage.activation` accepts `click` (default) or `press` |
 | Queued message controls | `queuedMessage.steerLabels` for the action and `queuedMessage.rowLabels` for neighboring queue buttons. `queuedMessage.steerHelp` matches queue-specific hints |
