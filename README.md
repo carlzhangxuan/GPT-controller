@@ -48,7 +48,9 @@ Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answ
 
 **Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage, Join availability and device states. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
 
-**Joining from preview** works with English and Chinese button labels, including **Join now** (立即加入) and **Ask to join** (申请加入). Hold × for one second starting at button down. The overlay shows when the hold starts. Sense control uses Space only when Chrome confirms the exact Join button has keyboard focus. Otherwise it presses that button through Accessibility. It checks the result once and never retries automatically. If you see **Still in preview** or **Join unconfirmed**, check Meet before trying again. An admission request may need host approval.
+**Joining from preview** works with English and Chinese button labels, including **Join now** (立即加入) and **Ask to join** (申请加入). Hold × for one second. If Chrome initially exposes the devices but no Join button, Sense control checks the same preview again at the end of the hold. A change of room or mic or camera state cancels the request.
+
+Sense control uses Space only when Chrome confirms the exact Join button has keyboard focus. Otherwise it presses that button through Accessibility. It checks the result once and never repeats the activation automatically. If you see **Still in preview** or **Join unconfirmed**, check Meet before trying again. An admission request may need host approval.
 
 **Check mic** uses Meet’s input selector, native check or preview meter. It never unmutes the microphone or starts the separate Mac input test. See [Google’s preview instructions](https://support.google.com/meet/answer/10409699?hl=en).
 

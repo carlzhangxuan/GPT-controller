@@ -680,7 +680,12 @@ final class Service: ObservableObject {
             editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
         else { return }
         let token = actionID
-        let room = result.context
+        let room: ChromeMeet
+        do { room = try result.context.preparedJoin() }
+        catch {
+            report(error.localizedDescription)
+            return
+        }
         report(room.perform(.meetJoin) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, self.actionID == token, let message = room.joinFeedback() else { return }
