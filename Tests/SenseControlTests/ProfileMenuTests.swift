@@ -75,4 +75,28 @@ final class ProfileMenuTests: XCTestCase {
         menu.update()
         XCTAssertTrue(entry.isEnabled)
     }
+
+    func testRapidSwitchDoesNotReplayAHeldTrigger() {
+        var prefs = Preferences()
+        prefs.enabled = false
+        var saved = [ApplicationProfile]()
+        let service = Service(preferences: prefs, save: { saved.append($0.application) })
+        let app = SenseControlApp(service: service)
+        let menu = buildMenu(app)
+        service.button(.r2, 1)
+        for profile in [ApplicationProfile.googleMeet, .chatGPT, .googleMeet] {
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: profile.name))
+            app.menuNeedsUpdate(menu)
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [profile.name])
+            XCTAssertEqual(service.prefs.application, profile)
+            service.button(.r2, 0.9)
+            XCTAssertNil(service.lastKey)
+            XCTAssertEqual(service.phase, .idle)
+        }
+        XCTAssertEqual(saved, [.googleMeet, .chatGPT, .googleMeet])
+        service.button(.r2, 0)
+        XCTAssertTrue(service.keys.isEmpty)
+        service.button(.r2, 1)
+        XCTAssertEqual(service.lastKey, .r2)
+    }
 }
