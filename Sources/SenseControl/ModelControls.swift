@@ -38,10 +38,43 @@ extension ChatKeymap {
     }
 }
 
+// Separate the effort menu's actionable switch from the list's static heading.
+// Only consider metadata inside the focused menu. Never inspect the draft.
+struct ModelMenu<Node: Hashable> {
+    private var switches = Set<Node>()
+    private var heading = false
+    private var effort = false
+    private var choices = 0
+    private var modelNames = 0
+
+    var modelSwitch: Node? { switches.count == 1 ? switches.first : nil }
+    var showsModels: Bool {
+        switches.isEmpty && !effort && ((heading && choices > 0) || modelNames >= 2)
+    }
+
+    mutating func observe(_ node: Node, role: String, names: [String], control: Bool) {
+        let labels = names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let select = labels.contains("select model") || labels.contains("select chatgpt model")
+        if role == "AXSlider" || labels.contains("power") || labels.contains("auto mode") {
+            effort = true
+        }
+        if control {
+            if select { switches.insert(node) }
+            choices += 1
+            if labels.contains(where: { $0.hasPrefix("gpt-") || $0.hasPrefix("gpt ") }) {
+                modelNames += 1
+            }
+        } else if select || labels.contains("recent models") {
+            heading = true
+        }
+    }
+}
+
 protocol PickerWindow: AnyObject {
     var valid: Bool { get }
     var preferFullList: Bool { get }
-    func revealModelList() -> Bool
+    var modelListVisible: Bool { get }
+    func revealModelList(keyboard: Bool)
     func open(_ picker: PadAction) -> Bool
     func move(_ key: Int) -> Bool
     func confirm() -> Bool
@@ -56,7 +89,9 @@ final class ModelControls {
     private let later: (Double, @escaping () -> Void) -> Void
     private enum Step {
         case open(PadAction)
-        case reveal
+        case findList(Int)
+        case direct
+        case verifyDirect(Int)
         case arrow(Int)
         case confirm
     }
@@ -123,49 +158,85 @@ final class ModelControls {
         let delay: Double
         switch steps.removeFirst() {
         case .open(let action):
-            if picker == action {
+            if action == .modelPicker && window.modelListVisible {
+                picker = .modelPicker
+                status("Models · Choose with ↑↓")
+                run()
+                return
+            }
+            if action == .effortPicker && picker == action {
                 run()
                 return
             }
             if action == .modelPicker && window.preferFullList
                 && (picker == .effortPicker || window.open(.effortPicker))
             {
-                // The desktop composer places "Select model" inside its
-                // effort controls. Prefer that list over recent combinations.
-                delay = picker == .effortPicker ? 0 : 0.18
+                delay = picker == .effortPicker ? 0 : 0.15
                 picker = .effortPicker
-                steps.insert(.reveal, at: 0)
-            } else if picker != nil {
+                steps.insert(.findList(0), at: 0)
+            } else if picker != nil && picker != action {
                 window.dismiss()
                 picker = nil
                 steps.insert(.open(action), at: 0)
-                delay = 0.10
+                delay = 0.12
+            } else if action == .modelPicker {
+                steps.insert(.direct, at: 0)
+                delay = 0
             } else {
-                guard window.open(action) else {
+                guard window.open(.effortPicker) else {
                     cancel()
-                    status("Picker shortcut unavailable. Check Mapping.")
+                    status("Effort shortcut unavailable. Check Mapping.")
                     return
                 }
-                picker = action
-                status(action == .modelPicker ? "Models · Choose with ↑↓" : "Effort · Adjust with ←→")
+                picker = .effortPicker
+                status("Effort · Adjust with ←→")
                 delay = 0.20
             }
-        case .reveal:
-            if window.revealModelList() {
+        case .findList(let attempt):
+            // A successful AXPress can leave the effort view unchanged. Wait for
+            // model choices, then retry only a still-visible model switch.
+            if window.modelListVisible {
+                picker = .modelPicker
                 status("Models · Choose with ↑↓")
-            } else {
+                run()
+                return
+            }
+            if attempt >= 6 {
                 window.dismiss()
-                guard window.open(.modelPicker) else {
-                    cancel()
-                    status("Model list unavailable. Check Mapping.")
-                    return
-                }
-                status("Recent models · Choose with ↑↓")
+                picker = nil
+                steps.insert(.direct, at: 0)
+                delay = 0.14
+            } else {
+                if attempt == 0 || attempt == 3 { window.revealModelList(keyboard: attempt == 3) }
+                steps.insert(.findList(attempt + 1), at: 0)
+                delay = 0.09
+            }
+        case .direct:
+            guard window.open(.modelPicker) else {
+                cancel()
+                status("Model shortcut unavailable. Check Mapping.")
+                return
             }
             picker = .modelPicker
+            steps.insert(.verifyDirect(4), at: 0)
             delay = 0.18
+        case .verifyDirect(let remaining):
+            if window.modelListVisible {
+                status(window.preferFullList ? "Recent models · Choose with ↑↓" : "Models · Choose with ↑↓")
+                run()
+                return
+            }
+            guard remaining > 0 else {
+                // Consume a pending × even on failure. Do not fall through to Send.
+                steps.removeAll()
+                confirming = false
+                status("Model list unavailable. Press ○ to exit.")
+                return
+            }
+            steps.insert(.verifyDirect(remaining - 1), at: 0)
+            delay = 0.09
         case .arrow(let code):
-            guard picker != nil, window.move(code) else {
+            guard let picker, picker != .modelPicker || window.modelListVisible, window.move(code) else {
                 cancel()
                 status("Selection stopped. Check ChatGPT.")
                 return
@@ -173,7 +244,7 @@ final class ModelControls {
             delay = 0.055
         case .confirm:
             // This path must never call the ordinary submit action or send Return.
-            let ok = window.confirm()
+            let ok = (picker != .modelPicker || window.modelListVisible) && window.confirm()
             confirming = false
             if ok { cancel() }
             status(ok ? "Selection requested." : "No focused choice. Nothing sent. Cancel to exit.")
@@ -229,39 +300,67 @@ final class ChatPickerWindow: PickerWindow {
         map.source(.modelPicker, prefs) == "Default" && map.pickerShortcut(.modelPicker, prefs) != nil
     }
 
-    func revealModelList() -> Bool {
-        guard valid else { return false }
-        let deadline = ProcessInfo.processInfo.systemUptime + 0.18
+    // Work from the focused popover. "Select model" also labels the composer
+    // behind it, so a matching button anywhere in the window is insufficient.
+    private func menuRoot(_ node: AXUIElement) -> AXUIElement? {
+        var current = node
+        var group: AXUIElement?
+        for _ in 0..<16 {
+            let kind = role(current)
+            if ["AXMenu", "AXPopover", "AXListBox", "AXDialog"].contains(kind) { return current }
+            if ["AXList", "AXRadioGroup"].contains(kind) { group = current }
+            guard kind != "AXWebArea", let parent = AXRead.element(current, kAXParentAttribute),
+                parent != window else { break }
+            current = parent
+        }
+        return group
+    }
+
+    private func menu() -> ModelMenu<AXUIElement> {
+        var result = ModelMenu<AXUIElement>()
+        guard let focused = focus, let container = menuRoot(focused) else { return result }
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.12
         var visited = Set<AXUIElement>()
-        let labels = ["select model", "select chatgpt model"]
-        func find(_ node: AXUIElement, depth: Int) -> AXUIElement? {
-            guard depth > 0, visited.count < 460, ProcessInfo.processInfo.systemUptime < deadline,
-                visited.insert(node).inserted
-            else { return nil }
-            let role = self.role(node)
-            if ["AXButton", "AXMenuButton", "AXPopUpButton", "AXMenuItem"].contains(role) {
-                let titles = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
+        func visit(_ node: AXUIElement, depth: Int) {
+            guard depth > 0, visited.count < 160, ProcessInfo.processInfo.systemUptime < deadline,
+                visited.insert(node).inserted else { return }
+            let kind = role(node)
+            guard !["AXTextArea", "AXTextField", "AXWebArea", "AXLink", "AXImage"].contains(kind),
+                AXRead.read(node, "AXHidden") as? Bool != true else { return }
+            let isControl = Self.selectable(role: kind, inMenu: true)
+                || ["AXMenuButton", "AXPopUpButton"].contains(kind)
+            if isControl || ["AXStaticText", "AXHeading", "AXMenu", "AXSlider"].contains(kind) {
+                var names = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap {
                     AXRead.read(node, $0) as? String
                 }
-                guard titles.contains(where: { labels.contains($0.lowercased()) }),
-                    AXRead.read(node, kAXEnabledAttribute) as? Bool == true,
-                    AXRead.read(node, "AXHidden") as? Bool != true, AXRead.controlFrame(node) != nil
-                else { return nil }
-                return node
+                if kind == "AXStaticText", let title = AXRead.read(node, kAXValueAttribute) as? String {
+                    names.append(title)
+                }
+                result.observe(node, role: kind, names: names, control: isControl)
+                if isControl || kind == "AXStaticText" { return }
             }
-            guard
-                !["AXStaticText", "AXTextField", "AXTextArea", "AXLink", "AXImage", "AXToolbar"].contains(
-                    role),
-                let children = AXRead.read(node, kAXChildrenAttribute) as? [AXUIElement]
-            else { return nil }
-            for child in children.reversed().prefix(100) {
-                if let button = find(child, depth: depth - 1) { return button }
+            guard let children = AXRead.read(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
+            for child in children.prefix(80) {
+                visit(child, depth: depth - 1)
             }
-            return nil
         }
-        guard let button = find(window, depth: 35), valid else { return false }
-        let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
-        return result == .success || result == .cannotComplete
+        visit(container, depth: 14)
+        return result
+    }
+
+    var modelListVisible: Bool { menu().showsModels }
+
+    func revealModelList(keyboard: Bool) {
+        guard valid, let item = menu().modelSwitch,
+            AXRead.read(item, kAXEnabledAttribute) as? Bool != false,
+            AXRead.controlFrame(item) != nil, valid else { return }
+        AXUIElementSetAttributeValue(item, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        guard valid else { return }
+        if keyboard && focus == item && menu().modelSwitch == item && focus == item {
+            KeyStroke(kVK_Space).post(to: pid)
+        } else {
+            AXUIElementPerformAction(item, kAXPressAction as CFString)
+        }
     }
 
     func move(_ key: Int) -> Bool {
@@ -275,18 +374,7 @@ final class ChatPickerWindow: PickerWindow {
     private func role(_ node: AXUIElement) -> String {
         AXRead.read(node, kAXRoleAttribute) as? String ?? ""
     }
-    private func insideMenu(_ node: AXUIElement) -> Bool {
-        var current = node
-        for _ in 0..<10 {
-            let role = role(current)
-            if ["AXMenu", "AXList", "AXListBox", "AXPopover", "AXRadioGroup"].contains(role) { return true }
-            guard role != "AXWebArea", let parent = AXRead.element(current, kAXParentAttribute),
-                parent != window
-            else { break }
-            current = parent
-        }
-        return false
-    }
+    private func insideMenu(_ node: AXUIElement) -> Bool { menuRoot(node) != nil }
 
     static func selectable(role: String, inMenu: Bool) -> Bool {
         switch role {

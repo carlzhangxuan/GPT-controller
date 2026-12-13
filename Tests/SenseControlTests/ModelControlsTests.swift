@@ -9,27 +9,34 @@ final class ModelControlsTests: XCTestCase {
         var valid = true
         var preferFullList = true
         var listAvailable = true
+        var modelListVisible = false
+        var keyboardOnly = false
+        var directAvailable = true
         var canConfirm = true
         var canOpen = true
         var events = [String]()
         var jobs = [() -> Void]()
         func open(_ picker: PadAction) -> Bool {
             events.append(picker.rawValue)
+            modelListVisible = canOpen && picker == .modelPicker && directAvailable
             return canOpen
         }
         func move(_ key: Int) -> Bool {
             events.append(Shortcut.names[CGKeyCode(key)]!)
             return true
         }
-        func revealModelList() -> Bool {
-            events.append("list")
-            return listAvailable
+        func revealModelList(keyboard: Bool) {
+            events.append(keyboard ? "space" : "list")
+            modelListVisible = listAvailable && (!keyboardOnly || keyboard)
         }
         func confirm() -> Bool {
             events.append("confirm")
             return canConfirm
         }
-        func dismiss() { events.append("dismiss") }
+        func dismiss() {
+            modelListVisible = false
+            events.append("dismiss")
+        }
         func make() -> ModelControls {
             ModelControls(window: self, status: { _ in }, later: { _, job in self.jobs.append(job) })
         }
@@ -54,7 +61,9 @@ final class ModelControlsTests: XCTestCase {
         XCTAssertNil(ModelDirection(.l2))
         XCTAssertNil(ModelDirection(.cross))
         XCTAssertTrue(ChatKeymap().matches("effort", key: .l2, prefs: prefs))
-        XCTAssertTrue(ChatKeymap().matches("pointer", key: .l2, prefs: prefs))
+        XCTAssertFalse(ChatKeymap().matches("pointer", key: .l2, prefs: prefs))
+        XCTAssertTrue(ChatKeymap().matches("pointer", key: .l3, prefs: prefs))
+        XCTAssertEqual(prefs[.l3], .pointer)
     }
 
     func testAPlainDirectionDoesNotStartPickerAndRepeatedEdgesKeepOrder() {
@@ -91,13 +100,66 @@ final class ModelControlsTests: XCTestCase {
         let session = target.make()
         session.navigate(ModelDirection(.down)!, modifier: true)
         target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "dismiss", "modelPicker", "↓"])
+        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker", "↓"])
         session.cancel()
+        target.modelListVisible = false
         target.events = []
         target.preferFullList = false
         session.navigate(ModelDirection(.up)!, modifier: true)
         target.flush()
         XCTAssertEqual(target.events, ["modelPicker", "↑"])
+    }
+
+    func testEffortMenuIsNotAModelListAndOnlyOneSwitchCanBeActivated() {
+        var menu = ModelMenu<Int>()
+        menu.observe(1, role: "AXMenuItem", names: ["Select model"], control: true)
+        menu.observe(2, role: "AXSlider", names: ["Power"], control: false)
+        menu.observe(3, role: "AXStaticText", names: ["Select model"], control: false)
+        XCTAssertEqual(menu.modelSwitch, 1)
+        XCTAssertFalse(menu.showsModels)
+        menu.observe(4, role: "AXButton", names: ["Select model"], control: true)
+        XCTAssertNil(menu.modelSwitch)
+        XCTAssertFalse(menu.showsModels)
+    }
+
+    func testListRequiresChoicesAndAHeadingOrMultipleModelNames() {
+        for heading in ["Select model", "Recent models"] {
+            var menu = ModelMenu<Int>()
+            menu.observe(1, role: "AXStaticText", names: [heading], control: false)
+            XCTAssertFalse(menu.showsModels)
+            menu.observe(2, role: "AXMenuItem", names: ["Default"], control: true)
+            XCTAssertTrue(menu.showsModels)
+        }
+        var menu = ModelMenu<Int>()
+        menu.observe(1, role: "AXMenuItem", names: ["GPT-A"], control: true)
+        XCTAssertFalse(menu.showsModels)
+        menu.observe(2, role: "AXMenuItem", names: ["GPT-B"], control: true)
+        XCTAssertTrue(menu.showsModels)
+    }
+
+    func testUnchangedEffortScreenRetriesBeforeSendingArrows() {
+        let target = Window()
+        target.keyboardOnly = true
+        let session = target.make()
+        session.navigate(ModelDirection(.down)!, modifier: true)
+        session.navigate(ModelDirection(.up)!, modifier: true)
+        session.confirm()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "↓", "↑", "confirm"])
+    }
+
+    func testNoModelListMeansNoDirectionsOrConfirmationInEffortOrDraft() {
+        let target = Window()
+        target.listAvailable = false
+        target.directAvailable = false
+        let session = target.make()
+        session.navigate(ModelDirection(.up)!, modifier: true)
+        session.confirm()
+        target.flush()
+        session.confirm()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker"])
+        XCTAssertTrue(session.ownsSelection)
     }
 
     func testNoDelayedArrowsOrConfirmationAfterFocusLossOrCancellation() {
