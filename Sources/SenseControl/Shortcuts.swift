@@ -138,6 +138,8 @@ struct ChatKeymap {
             .modelLayer: "model models reasoning effort power dpad d-pad arrows",
             .modelPicker: "model recent models", .effortPicker: "reasoning effort power",
             .meetMic: "microphone audio mute unmute preview in call", .meetCamera: "camera cam video preview in call",
+            .meetHoldMic: "microphone audio mute unmute temporary push to talk preview in call",
+            .meetHoldCamera: "camera cam video temporary push preview in call",
             .meetCheck: "test microphone level sound audio settings preview in call",
             .meetJoin: "join now ask to join enter hold",
         ]
@@ -156,6 +158,7 @@ struct ChatKeymap {
                 if let binding = self.shortcut(picker, prefs) { values += [binding.text, binding.title] }
             }
         }
+        if let shortcut = action.meetDevice?.shortcut { values += [shortcut.text, shortcut.title] }
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")
         if let shortcut, !Set(term).isDisjoint(with: shortcutSymbols),

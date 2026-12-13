@@ -2,7 +2,7 @@ import AppKit
 
 // Read only the active Chrome window. Do not use a global shortcut, the
 // address field, a simulated Return, a guessed click position or injected JS.
-struct ChromeMeet {
+struct ChromeMeet: MeetMediaTarget {
     static let bundle = "com.google.Chrome"
     typealias Page = MeetRoom<AXUIElement>
     let pid: pid_t
@@ -63,7 +63,84 @@ struct ChromeMeet {
         return nil
     }
 
+    private func control(_ device: MeetDevice, in room: Page) -> Page.Button? {
+        guard case .press(let button) = room.plan(device.action) else { return nil }
+        return button
+    }
+
+    private func isOn(_ button: Page.Button) -> Bool {
+        button.kind == .micOn || button.kind == .cameraOn
+    }
+
+    func initialState(_ device: MeetDevice) -> Bool? {
+        control(device, in: page).map(isOn)
+    }
+
+    // Do not use shortcuts when Chrome has focus in its address bar, a dialog
+    // or a text editor. Outside the Meet page, Cmd+D can add a bookmark.
+    private func belongsToPage(_ element: AXUIElement, checkingFocus: Bool) -> Bool {
+        var node = element
+        for _ in 0..<48 {
+            if node == page.document { return true }
+            if checkingFocus {
+                let role = AXRead.read(node, kAXRoleAttribute) as? String ?? ""
+                if ["AXTextField", "AXTextArea", "AXComboBox", "AXDialog", "AXSheet", "AXWebArea"].contains(role)
+                    || AXRead.read(node, "AXEditable") as? Bool == true { return false }
+            }
+            guard let parent = AXRead.element(node, kAXParentAttribute), parent != window else { break }
+            node = parent
+        }
+        return false
+    }
+
+    private var foreground: Bool {
+        app.isActive && AXRead.element(root, kAXFocusedWindowAttribute) == window
+    }
+
+    private func mediaButton(_ device: MeetDevice) -> Page.Button? {
+        guard !app.isTerminated, AXIsProcessTrusted(), Self.address(page.document) == page.url else { return nil }
+        if let current = try? Self.scan(window), page.document == current.document,
+            page.url == current.url, page.stage == current.stage {
+            return control(device, in: current)
+        }
+        // If the original tab lost focus, only the exact original control is
+        // eligible for cleanup. Never send a shortcut to a different tab.
+        guard let old = control(device, in: page), belongsToPage(old.node, checkingFocus: false),
+            let button = Self.button(old.node), button.enabled,
+            device == .mic ? button.kind.isMic : button.kind.isCamera
+        else { return nil }
+        return button
+    }
+
+    func readState(_ device: MeetDevice) -> Bool? {
+        mediaButton(device).map(isOn)
+    }
+
+    func setDevice(_ device: MeetDevice, on: Bool, restoring: Bool) -> Bool {
+        let button: Page.Button
+        if restoring {
+            guard !on, initialState(device) == false, let original = mediaButton(device) else { return false }
+            button = original
+        } else {
+            guard foreground, let current = try? Self.scan(window),
+                page.stillTargets(current, action: device.action), let verified = control(device, in: current)
+            else { return false }
+            button = verified
+        }
+        let focused = AXRead.element(root, kAXFocusedUIElementAttribute)
+        let useShortcut = foreground && focused.map { belongsToPage($0, checkingFocus: true) } == true
+            && belongsToPage(button.node, checkingFocus: false)
+        guard isOn(button) != on, Self.button(button.node) == button,
+            Self.address(page.document) == page.url, restoring || foreground else { return false }
+        if useShortcut, foreground, AXRead.element(root, kAXFocusedUIElementAttribute) == focused {
+            return device.shortcut.stroke.post(to: pid)
+        }
+        // Only a targeted press is safe when the page does not own keyboard focus.
+        return AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
+    }
+
     func perform(_ action: PadAction) -> String {
+        guard action == .meetCheck || action == .meetJoin else { return "No Meet action." }
         guard app.isActive, !app.isTerminated, AXRead.element(root, kAXFocusedWindowAttribute) == window,
             let current = try? Self.scan(window), page.stillTargets(current, action: action),
             app.isActive, AXRead.element(root, kAXFocusedWindowAttribute) == window,
@@ -81,8 +158,6 @@ struct ChromeMeet {
                 AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
             else { return "Meet control unavailable. Check Chrome." }
             switch action {
-            case .meetMic: return "Microphone toggle requested. Check Meet."
-            case .meetCamera: return "Camera toggle requested. Check Meet."
             case .meetCheck: return "Check the selected microphone in Meet’s audio controls."
             case .meetJoin: return "Join requested. Check Google Meet."
             default: return "No Meet action."

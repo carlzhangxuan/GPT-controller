@@ -35,10 +35,16 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep 
 
 | Button | Before joining | During a call |
 | --- | --- | --- |
-| Tap R2 | Toggle microphone | Toggle microphone |
-| Tap □ | Toggle camera | Toggle camera |
+| Tap R1 | Toggle microphone (⌘D) | Toggle microphone (⌘D) |
+| Hold R2 | Unmute while held | Unmute while held |
+| Tap L1 | Toggle camera (⌘E) | Toggle camera (⌘E) |
+| Hold L2 | Show video while held | Show video while held |
 | Tap △ | Check the mic selected in Meet or open the input menu | Open Meet audio settings |
 | Hold × for one second | **Join now** or **Ask to join**. Release early to cancel. | No action |
+
+**Temporary controls** leave an already-on device alone. If the device starts off, holding the trigger turns it on. Releasing the trigger turns it back off. The two holds work independently. Release both before joining. Square is unassigned by default. Existing custom bindings and imported profiles keep their assignments.
+
+Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. Leaving Chrome, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
 
 **Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage and device states in the status bar. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
 
@@ -46,7 +52,7 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep 
 
 If another device is already connected and Meet offers **Switch here**, the media controls still work on the local preview. Handle device transfers in Meet. No mapping can leave a call. The adapter verifies the HTTPS Meet room URL, active window, document, stage and unique enabled control again before acting. Joining also requires unchanged media settings.
 
-The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to these four actions or Unassigned. Its JSON cannot change the browser, website or join gesture.
+The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to these six actions or Unassigned. Its JSON cannot change the browser, website or join gesture.
 
 ![Google Meet mappings](Assets/MeetMapping.png)
 

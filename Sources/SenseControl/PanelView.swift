@@ -161,9 +161,9 @@ struct PanelView: View {
                         Spacer()
                         hint(.meetCamera, "Camera")
                         Spacer()
-                        hint(.meetCheck, "Check")
+                        hint(.meetHoldMic, "Talk")
                         Spacer()
-                        hint(.meetJoin, "Join")
+                        hint(.meetHoldCamera, "Video")
                     } else {
                         hint(.talk, "Dictate")
                         Spacer()
@@ -176,7 +176,7 @@ struct PanelView: View {
                         hint(.cancel, "Cancel")
                     }
                 }
-                Text(isMeet ? joinHint : modelHint ?? steerHint)
+                Text(isMeet ? meetHint : modelHint ?? steerHint)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
             VStack(spacing: 12) {
@@ -204,7 +204,7 @@ struct PanelView: View {
                             Spacer()
                             Text("Preview & in call").font(.callout).foregroundStyle(.secondary)
                         }
-                        Text("Keep Meet in front for mic and camera controls. Join only works in preview.")
+                        Text("Hold Talk or Video for temporary use. Devices already on stay on.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(
                                 horizontal: false, vertical: true)
                         HStack {
@@ -438,9 +438,16 @@ struct PanelView: View {
         case .open: return "Hold 0.8 s"
         case .meetJoin: return "Hold 1 s"
         case .meetCheck: return "Meet audio"
-        case .meetMic, .meetCamera: return "Tap"
+        case .meetMic, .meetCamera, .meetHoldMic, .meetHoldCamera:
+            return (action.temporary ? "Hold · " : "Tap · ") + (action.meetDevice?.shortcut.title ?? "")
         default: return "—"
         }
+    }
+    private var meetHint: String {
+        var items = [String]()
+        if let check = prefs.key(.meetCheck) { items.append("\(check) Check mic") }
+        if let join = prefs.key(.meetJoin) { items.append("Hold \(join) 1 s to join in preview") }
+        return items.joined(separator: "  ·  ")
     }
     private var joinHint: String {
         guard let join = prefs.key(.meetJoin) else { return "Assign Join meeting in Mapping to use it." }
@@ -457,7 +464,7 @@ struct PanelView: View {
             if isMeet {
                 Label("Google Chrome · Preview & in call", systemImage: "video")
                 Text(
-                    "Keep Meet in front to control the mic and camera. Join is inactive during calls."
+                    "Keep Meet in front. Mic uses ⌘D and camera uses ⌘E. A hold only turns on a device that is off, then restores it on release."
                 )
                 Text(
                     "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."

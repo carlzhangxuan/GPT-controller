@@ -123,9 +123,9 @@ struct MeetRoom<Node: Hashable> {
 
     func plan(_ action: PadAction) -> Plan {
         switch action {
-        case .meetMic:
+        case .meetMic, .meetHoldMic:
             if let mic = one(\.isMic) { return .press(mic) }
-        case .meetCamera:
+        case .meetCamera, .meetHoldCamera:
             if let camera = one(\.isCamera) { return .press(camera) }
         case .meetJoin:
             if stage == .transfer { return .blocked("Already joined elsewhere. Switch devices in Meet.") }

@@ -46,6 +46,18 @@ final class Service: ObservableObject {
     private var composer: Composer?
     private var sendPress = TimedPress<Composer>()
     private var joinHold = TimedPress<ChromeMeet>()
+    private lazy var meetMic = MeetMediaControl(.mic, report: meetFeedback)
+    private lazy var meetCamera = MeetMediaControl(.camera, report: meetFeedback)
+    private lazy var meetFeedback: (String, Bool) -> Void = { [weak self] message, warning in
+        guard let self, self.prefs.application == .googleMeet || warning
+        else { return }
+        self.report(message)
+    }
+
+    private func releaseMeetDevices() {
+        meetMic.release()
+        meetCamera.release()
+    }
     private var pendingJoin: PadKey?
     private var actionID = 0
     private var targetPID: pid_t?
@@ -86,6 +98,7 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if next?.bundleIdentifier != ChromeMeet.bundle { self.releaseMeetDevices() }
                 if next?.processIdentifier != self.targetPID { self.cancelAction() }
                 if let composer = self.composer, let next, next.processIdentifier != composer.pid,
                     !composer.app.isActive
@@ -167,6 +180,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        releaseMeetDevices()
         endModels()
         interrupt()
         cancelAction()
@@ -196,6 +210,10 @@ final class Service: ObservableObject {
         if prefs.application == .googleMeet {
             if down {
                 meetButton(key, action)
+            } else if action == .meetHoldMic {
+                meetMic.release(key)
+            } else if action == .meetHoldCamera {
+                meetCamera.release(key)
             } else if pendingJoin == key {
                 cancelAction()
                 report("Hold \(key.name) for one second to join.")
@@ -624,8 +642,17 @@ final class Service: ObservableObject {
             report(reason)
             return
         }
+        if let device = action.meetDevice {
+            let control = device == .mic ? meetMic : meetCamera
+            control.press(key, temporary: action.temporary, in: meet)
+            return
+        }
         guard action == .meetJoin else {
             report(meet.perform(action))
+            return
+        }
+        guard !meetMic.active, !meetCamera.active else {
+            report("Release the mic and camera controls before joining.")
             return
         }
         pendingJoin = key
