@@ -178,6 +178,24 @@ final class MeetRoomTests: XCTestCase {
         }
     }
 
+    func testExpandedPreviewSelectsOnlyPrimaryJoinWithBothDevicesOff() throws {
+        for labels in [
+            ["开启麦克风", "开启摄像头", "立即加入", "使用副屏模式", "展示", "加入会议并使用电话进行语音交流", "隐藏部分选项"],
+            ["Turn on microphone", "Turn on camera", "Join now", "Use Companion mode", "Present",
+             "Join and use a phone for audio", "Hide other options"],
+        ] {
+            let buttons = labels.enumerated().compactMap { index, caption -> Page.Button? in
+                guard let kind = MeetControl.buttonKind(names: [caption], help: nil, fallback: { [] })
+                else { return nil }
+                return .init(node: index, kind: kind)
+            }
+            let preview = try XCTUnwrap(page(buttons))
+            XCTAssertEqual(preview.summary, "Preview · Join ready · Mic off · Camera off")
+            XCTAssertEqual(preview.plan(.meetJoin), .press(.init(node: 2, kind: .join)))
+            XCTAssertEqual(buttons.map(\.kind), [.micOff, .cameraOff, .join])
+        }
+    }
+
     func testJoinCaptionsNeverOverrideConflictsOrAlternateWaysToJoin() {
         for label in ["在此处切换", "Switch here", "Leave call", "立即加入（使用配套模式）",
             "Join now by phone", "Join now as a companion", "Ask to join by phone", "离开并立即加入"] {
