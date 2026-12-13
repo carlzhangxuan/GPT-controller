@@ -70,7 +70,7 @@ dest="$PWD/dist/$mode/$version-$build"
 if [[ $mode == release && -e "$dest" ]]; then fail "Release output already exists."; fi
 plutil -insert SUFeedURL -string "$base/latest/download/appcast.xml" "$plist"
 plutil -insert SUPublicEDKey -string "$public" "$plist"
-for flag in SUVerifyUpdateBeforeExtraction SURequireSignedFeed SURequireFeedBundleIdentifier; do
+for flag in SUVerifyUpdateBeforeExtraction SURequireSignedFeed; do
   plutil -insert "$flag" -bool YES "$plist"
 done
 
@@ -87,7 +87,8 @@ cp -X "$tmp/sdk/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 otool -L "$app/Contents/MacOS/SenseControl" | grep -F '@rpath/Sparkle.framework/'
 [[ "$(lipo -archs "$app/Contents/MacOS/SenseControl")" == arm64 ]] || fail "Unexpected architecture."
 sign() { codesign --force --sign "$identity" "$timestamp" --options runtime "$@"; }
-for component in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app; do
+sign --preserve-metadata=entitlements "$fw/Versions/B/XPCServices/Downloader.xpc"
+for component in XPCServices/Installer.xpc Autoupdate Updater.app; do
   sign "$fw/Versions/B/$component"
 done
 sign "$fw"
@@ -128,11 +129,16 @@ signature=$(xml '//enclosure/@*[local-name()="edSignature"]')
 "$tools/sign_update" "${key[@]}" --verify appcast.xml
 "$tools/sign_update" "${key[@]}" --verify "$dmg" "$signature"
 if [[ $mode == rehearse ]]; then
-  echo 'modified' > "$tmp/modified.dmg"
+  cp "$dmg" "$tmp/modified.dmg"
+  echo 'modified' >> "$tmp/modified.dmg"
   if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.dmg" "$signature" >/dev/null 2>&1; then
     fail "Incorrect update signature accepted."
   fi
-  echo "Rejected invalid update signature."
+  sed 's|<title>Sense control</title>|<title>Changed</title>|' appcast.xml > "$tmp/modified.xml"
+  if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.xml" >/dev/null 2>&1; then
+    fail "Incorrect feed signature accepted."
+  fi
+  echo "Rejected modified DMG and feed."
 fi
 shasum -a 256 "$dmg" appcast.xml > SHA256SUMS.txt
 mkdir -p "$dest"
