@@ -28,7 +28,8 @@ struct ChromeMeet: MeetMediaTarget {
         case window = "Select a visible Chrome window with your Meet tab."
         case changed = "The selected Meet tab changed. Check the window and meeting."
         case accessibility = "Allow Accessibility for Sense control."
-        case document = "Select one Meet tab in Chrome and close any side panel."
+        case noPage = "Bring the Meet tab to the front in a regular Chrome window."
+        case document = "Multiple pages visible. Close side panels or split views in Chrome."
         case address = "Open a meet.google.com meeting link in the selected tab."
         case blocked = "Dismiss the Chrome or Meet dialog first."
         case busy = "Meet is still loading. Try again."
@@ -302,7 +303,8 @@ struct ChromeMeet: MeetMediaTarget {
         if let expected, expected.pid != pid || expected.window != window { throw Failure.changed }
         var documents = [AXUIElement]()
         try walk(window, inPage: false) { documents.append($0) }
-        guard documents.count == 1, let document = documents.first else { throw Failure.document }
+        guard let document = documents.first else { throw Failure.noPage }
+        guard documents.count == 1 else { throw Failure.document }
         guard let url = address(document), Page.isRoom(url) else { throw Failure.address }
         let selected = MeetTabIdentity(pid: pid, window: window, document: document, url: url)
         guard selected.matches(expected), try selectedWindow(root) == window else { throw Failure.changed }

@@ -29,7 +29,10 @@ final class Service: ObservableObject {
     @Published var controller: String?
     @Published var keys: Set<PadKey> = []
     @Published var lastKey: PadKey?
-    @Published var status = ""
+    @Published var status = "" {
+        didSet { tabNoticeExpires = nil }
+    }
+    private var tabNoticeExpires: TimeInterval?
     @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
     @Published var tab = 0 {
         didSet { if tab != 3 { rebuttal.stop() } }
@@ -672,6 +675,7 @@ final class Service: ObservableObject {
     private func resetMeetLink() {
         probing?.cancel()
         probing = nil
+        if tabNoticeExpires != nil { status = "" }
         if meetLink != MeetLink() { meetLink = MeetLink() }
     }
 
@@ -698,6 +702,9 @@ final class Service: ObservableObject {
         case .success(let value): next.received(value)
         case .failure(let error): next.lost(error.localizedDescription)
         }
+        // A manual tab check is a snapshot. Don't let it contradict a
+        // recovered link, or erase a later warning about an open device.
+        if let expiry = tabNoticeExpires, next != meetLink || now >= expiry { status = "" }
         guard next != meetLink else { return }
         meetLink = next
         if next.changed {
@@ -710,15 +717,20 @@ final class Service: ObservableObject {
         guard !rebuttal.active, meetLink.useSelected(candidate) else { return }
         cancelAction()
         releaseMeetDevices()
-        status = "Selected " + candidate.code
+        showTabNotice("Selected " + candidate.code)
         refreshMeet()
+    }
+
+    func showTabNotice(_ message: String) {
+        status = message
+        tabNoticeExpires = now + 6
     }
 
     func checkMeetTab() {
         guard prefs.application == .googleMeet, hasControlAccess() else { return }
         refreshMeet()
-        do { status = try ChromeMeet.checkTab(expected: meetLink.bound) }
-        catch { status = error.localizedDescription }
+        do { showTabNotice(try ChromeMeet.checkTab(expected: meetLink.bound)) }
+        catch { showTabNotice(error.localizedDescription) }
     }
 
     private func meetButton(_ key: PadKey, _ action: PadAction) {
@@ -728,17 +740,17 @@ final class Service: ObservableObject {
         guard action.isMeet, hasControlAccess() else { return }
         let meet: ChromeMeet
         if meetLink.changed {
-            report("Meet tab changed. Choose Use tab in Sense control.")
+            report("Meet tab changed. Choose Use tab in Sense control.", tabNotice: true)
             return
         }
         if NSApp?.isActive == true && meetLink.bound == nil {
             refreshMeet()
-            report("Select a meeting in Chrome and check the linked tab.")
+            report("Select a meeting in Chrome and check the linked tab.", tabNotice: true)
             return
         }
         do { meet = try ChromeMeet.current(expected: meetLink.bound) }
         catch {
-            report(error.localizedDescription)
+            report(error.localizedDescription, tabNotice: true)
             return
         }
         if let reason = meet.unavailable(action) {
@@ -946,8 +958,9 @@ final class Service: ObservableObject {
         composer = nil
         phase = .idle
     }
-    private func report(_ message: String) {
-        status = message
+    private func report(_ message: String, tabNotice: Bool = false) {
+        if tabNotice { showTabNotice(message) }
+        else { status = message }
         if !NSApp.isActive { hud.show(message) }
     }
 }

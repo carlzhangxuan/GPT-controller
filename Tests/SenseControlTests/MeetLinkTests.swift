@@ -13,7 +13,7 @@ final class MeetLinkTests: XCTestCase {
         let target = tab()
         var link = MeetLink()
         XCTAssertNil(link.captureTarget)
-        for stage in [MeetReadiness.Stage.preview, .captionsOff, .unavailable, .ready] {
+        for stage in [MeetReadiness.Stage.preview, .captionsOff, .captionsUnknown, .unavailable, .ready] {
             link.received(.init(identity: target, stage: stage))
             XCTAssertEqual(link.captureTarget != nil, stage == .ready)
             XCTAssertTrue(link.title.contains(target.code))
@@ -23,6 +23,24 @@ final class MeetLinkTests: XCTestCase {
         XCTAssertNil(link.captureTarget)
         XCTAssertEqual(link.guidance, "Browser closed.")
         XCTAssertEqual(link.bound, target)
+    }
+
+    func testCallIdentificationAndCaptionReadinessAreSeparateSteps() {
+        var link = MeetLink()
+        let target = tab()
+        link.received(.init(identity: target, stage: .unavailable))
+        XCTAssertTrue(link.guidance.contains("Leave"))
+        XCTAssertFalse(link.title.contains("In call"))
+        link.received(.init(identity: target, stage: .captionsUnknown))
+        XCTAssertTrue(link.title.contains("In call"))
+        XCTAssertTrue(link.guidance.contains("verify CC"))
+        XCTAssertNil(link.captureTarget)
+        link.received(.init(identity: target, stage: .captionsOff))
+        XCTAssertTrue(link.guidance.contains("Turn on captions"))
+        XCTAssertNil(link.captureTarget)
+        link.received(.init(identity: target, stage: .ready))
+        XCTAssertEqual(link.captureTarget, target)
+        XCTAssertTrue(link.guidance.contains("Captions on"))
     }
 
     func testReplacementNeedsConfirmationAndRejectsAStaleChoice() {
@@ -38,6 +56,23 @@ final class MeetLinkTests: XCTestCase {
         XCTAssertTrue(link.useSelected(third))
         XCTAssertEqual(link.captureTarget, third)
         XCTAssertFalse(link.changed)
+    }
+
+    func testRecoveringFromWrongWindowClearsStaleCheckWithoutLosingDeviceWarnings() {
+        var prefs = Preferences()
+        prefs.application = .googleMeet
+        let service = Service(preferences: prefs, save: { _ in })
+        let ready = MeetReadiness(identity: tab(), stage: .ready)
+        service.applyMeetProbe(.success(ready))
+        service.applyMeetProbe(.failure(ChromeMeet.Failure.window))
+        service.showTabNotice(ChromeMeet.Failure.changed.localizedDescription)
+        XCTAssertFalse(service.status.isEmpty)
+        service.applyMeetProbe(.success(ready))
+        XCTAssertEqual(service.status, "")
+        service.showTabNotice("In call")
+        service.status = "Check your microphone in Meet."
+        service.applyMeetProbe(.failure(ChromeMeet.Failure.changed))
+        XCTAssertEqual(service.status, "Check your microphone in Meet.")
     }
 
     func testChangingProfileOrSuspendingPanelReleasesTheBoundRoom() {

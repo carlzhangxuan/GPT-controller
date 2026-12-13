@@ -39,9 +39,9 @@ struct MeetLink: Equatable {
         let code = current.identity.code
         if changed { return "Tab changed · \(code)" }
         switch current.stage {
-        case .ready, .captionsOff: return "\(code) · In call"
+        case .ready, .captionsOff, .captionsUnknown: return "\(code) · In call"
         case .preview: return "\(code) · Preview"
-        case .unavailable: return "\(code) · Check controls"
+        case .unavailable: return "\(code) · Call unverified"
         }
     }
 
@@ -51,8 +51,9 @@ struct MeetLink: Equatable {
         switch current?.stage {
         case .preview: return "Join the call before capturing captions."
         case .captionsOff: return "Turn on captions (CC) in Google Meet."
+        case .captionsUnknown: return "Can't verify CC. Show the captions panel in Meet."
         case .ready: return "Captions on · Language follows Meet."
-        case .unavailable: return "Show the Meet call controls and caption tray."
+        case .unavailable: return "Show the call toolbar with the Leave button in Meet."
         case nil: return "Select your meeting in Chrome."
         }
     }

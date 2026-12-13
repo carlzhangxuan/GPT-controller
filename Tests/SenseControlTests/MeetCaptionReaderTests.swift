@@ -10,6 +10,7 @@ final class MeetCaptionReaderTests: XCTestCase {
         var window = 1
         var url = URL(string: "https://meet.google.com/abc-defg-hij?authuser=1")!
         var visitedText = [Int]()
+        var ccValueReads = 0
         var visitedChildren = Set<Int>()
         var hidden = Set<Int>()
         var offscreen = Set<Int>()
@@ -35,7 +36,9 @@ final class MeetCaptionReaderTests: XCTestCase {
         ]
 
         private func attribute(_ node: Int, _ key: String) -> Any? {
-            if key == "AXValue" { visitedText.append(node) }
+            if key == "AXValue" {
+                if node == 6 { ccValueReads += 1 } else { visitedText.append(node) }
+            }
             if key == "AXChildren" { visitedChildren.insert(node) }
             if key == "AXHidden" { return hidden.contains(node) }
             return nodes[node]?[key]
@@ -59,7 +62,7 @@ final class MeetCaptionReaderTests: XCTestCase {
                 return self.window
             }, address: { _ in self.url },
                 attribute: { node, key in
-                    if key == "AXValue" { afterText() }
+                    if key == "AXValue" && node != 6 { afterText() }
                     return self.attribute(node, key)
                 }, frame: frame)
         }
@@ -146,17 +149,115 @@ final class MeetCaptionReaderTests: XCTestCase {
         let page = Page()
         page.nodes[2]?["AXChildren"] = [3]
         page.cc("Captions")
-        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
         page.cc("Turn off captions")
         page.nodes[6]?["AXHelp"] = "Turn on captions"
-        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
         page.cc("Turn off captions")
         page.offscreen.insert(6)
-        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
         page.offscreen.remove(6)
         page.hidden.insert(6)
-        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
         XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testChineseCallControlsRegionAndIndependentCaptionsPanel() throws {
+        let page = Page()
+        page.nodes[3] = ["AXRole": "AXGroup", "AXSubrole": "AXLandmarkRegion", "AXDescription": "通话控件"]
+        page.nodes[5]?["AXDescription"] = "退出通话"
+        page.cc("字幕和翻译")
+        page.nodes[6]?["AXPressed"] = true
+        page.nodes[4]?["AXDescription"] = "字幕"
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertFalse(page.visitedChildren.contains(4))
+        XCTAssertEqual(page.ccValueReads, 0)
+        XCTAssertEqual(try page.read().map(\.text), ["Can you hear me?", "谢谢。"])
+        page.visitedText = []
+        page.nodes[6]?["AXPressed"] = false
+        XCTAssertEqual(try page.probe(), .captionsOff)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .captionsOff) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testNeutralToggleNeedsBooleanStateOrAVisiblePanel() throws {
+        for (region, label, attribute) in [
+            ("通话控件", "字幕和翻译", "AXPressed"),
+            ("通話控制項", "字幕與翻譯", "AXSelected"),
+            ("Call controls", "Captions and translations", "AXValue"),
+            ("In-call controls", "Captions and translation (c)", "AXSelected"),
+            ("Meeting controls", "Captions & translations", "AXPressed"),
+        ] {
+            let page = Page()
+            page.nodes[2]?["AXChildren"] = [3]
+            page.nodes[3] = ["AXRole": "AXRegion", "AXTitle": region]
+            page.cc(label)
+            XCTAssertEqual(try page.probe(), .captionsUnknown)
+            page.ccValueReads = 0
+            page.nodes[6]?[attribute] = NSNumber(value: 1)
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertEqual(page.ccValueReads, attribute == "AXValue" ? 1 : 0)
+            XCTAssertTrue(try page.read().isEmpty)
+            page.nodes[6]?[attribute] = NSNumber(value: 0)
+            XCTAssertEqual(try page.probe(), .captionsOff)
+        }
+    }
+
+    func testInvalidAndContradictoryCCStatesNeverAuthorizeCapture() throws {
+        let page = Page()
+        page.nodes[2]?["AXChildren"] = [3]
+        page.cc("字幕和翻译")
+        for invalid in ["true", "1", "false", "0", -1, 2, 0.5] as [Any] {
+            page.nodes[6]?["AXValue"] = invalid
+            XCTAssertEqual(try page.probe(), .captionsUnknown)
+        }
+        page.nodes[6]?["AXPressed"] = true
+        page.nodes[6]?["AXSelected"] = false
+        page.nodes[2]?["AXChildren"] = [3, 4]
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+        page.nodes[6]?["AXSelected"] = nil
+        page.nodes[6]?["AXHelp"] = "Turn on captions"
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+    }
+
+    func testOnlyTheExactVisibleCCToggleMaySupplyANumericValue() throws {
+        let page = Page()
+        page.nodes[2]?["AXChildren"] = [3]
+        for (role, label) in [
+            ("AXButton", "Settings"), ("AXButton", "Captions and translations settings"),
+            ("AXPopUpButton", "字幕和翻译"), ("AXTextField", "字幕"), ("AXStaticText", "Captions"),
+        ] {
+            page.cc(label, role: role)
+            page.nodes[6]?["AXHelp"] = "Captions"
+            page.nodes[6]?["AXValue"] = 1
+            XCTAssertEqual(try page.probe(), .captionsUnknown)
+        }
+        page.cc("Captions")
+        page.nodes[6]?["AXTitle"] = "Meeting chat"
+        page.nodes[6]?["AXValue"] = 1
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        page.nodes[6]?["AXTitle"] = nil
+        page.hidden.insert(6)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        page.hidden.remove(6)
+        page.offscreen.insert(6)
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        XCTAssertEqual(page.ccValueReads, 0)
+    }
+
+    func testCaptionToggleNeverSubstitutesForCallMarker() throws {
+        let page = Page()
+        page.cc("字幕和翻译")
+        page.nodes[6]?["AXPressed"] = true
+        page.nodes[3]?["AXChildren"] = [6]
+        XCTAssertEqual(try page.probe(), .unavailable)
+        page.nodes[3]?["AXChildren"] = [5, 6, 7]
+        page.nodes[7] = ["AXRole": "AXButton", "AXTitle": "Join now"]
+        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .call) }
         XCTAssertTrue(page.visitedText.isEmpty)
     }
 
@@ -248,7 +349,7 @@ final class MeetCaptionReaderTests: XCTestCase {
             let page = Page()
             page.nodes[4] = attributes
             page.nodes[4]?["AXChildren"] = [10, 20]
-            XCTAssertEqual(try page.probe(), .unavailable)
+            XCTAssertEqual(try page.probe(), .captionsUnknown)
             XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
             XCTAssertTrue(page.visitedText.isEmpty)
         }
@@ -296,6 +397,21 @@ final class MeetCaptionReaderTests: XCTestCase {
         page.nodes[8] = ["AXRole": "AXWebArea"]
         page.nodes[1]?["AXChildren"] = [2, 8]
         XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .document) }
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testChromeWindowReportsMissingPageDialogOrSplitViewSeparately() {
+        let page = Page()
+        page.nodes[1]?["AXChildren"] = [Int]()
+        XCTAssertThrowsError(try page.probe()) { XCTAssertEqual($0 as? Failure, .noPage) }
+        page.nodes[1]?["AXChildren"] = [2, 8]
+        for role in ["AXSheet", "AXDialog", "AXAlert"] {
+            page.nodes[8] = ["AXRole": role]
+            XCTAssertThrowsError(try page.probe()) { XCTAssertEqual($0 as? Failure, .blocked) }
+        }
+        page.nodes[8] = ["AXRole": "AXWebArea"]
+        XCTAssertThrowsError(try page.probe()) { XCTAssertEqual($0 as? Failure, .document) }
+        XCTAssertFalse(page.visitedChildren.contains(2))
         XCTAssertTrue(page.visitedText.isEmpty)
     }
 

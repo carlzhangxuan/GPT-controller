@@ -1,7 +1,7 @@
 import AppKit
 
 struct MeetReadiness: Equatable, Sendable {
-    enum Stage: Equatable, Sendable { case preview, captionsOff, unavailable, ready }
+    enum Stage: Equatable, Sendable { case preview, captionsOff, captionsUnknown, unavailable, ready }
     let identity: MeetTabIdentity
     let stage: Stage
 }
@@ -27,13 +27,15 @@ actor MeetCaptionReader {
         case permission = "Allow Accessibility for Sense control to read Meet captions."
         case chrome = "Open Google Chrome and select your Meet tab."
         case window = "Select a single Google Chrome window with your Meet tab."
-        case document = "Select one Meet tab in Chrome and close any side panel."
+        case noPage = "Bring the Meet tab to the front in a regular Chrome window."
+        case blocked = "Dismiss the Chrome dialog and select the Meet tab."
+        case document = "Multiple pages visible. Close side panels or split views in Chrome."
         case address = "Select a meet.google.com meeting link in Chrome."
         case changed = "The Chrome window or Meet tab changed. Start again in the intended call."
         case preview = "Join the meeting in Chrome before starting captions."
         case call = "Cannot verify an active call. Show the Meet controls and try again."
         case captionsOff = "Captions are off. Turn on CC in Meet, then start again."
-        case unavailable = "Cannot identify the captions area. Show CC and the call controls in Meet."
+        case unavailable = "Cannot confirm the caption state. Check CC and the captions panel in Meet."
         case structure = "Cannot recognize speaker and caption rows. Check the captions panel in Meet."
         case busy = "Chrome could not provide the captions. Check the Meet tab and try again."
         case ambiguous = "Multiple caption panels found. Keep one Meet panel open."
@@ -159,7 +161,7 @@ struct MeetCaptionSource<Node: Hashable> {
                 try visit(depth)
                 switch attribute(node, kAXRoleAttribute) as? String {
                 case "AXWebArea": docs.insert(node)
-                case kAXSheetRole, "AXDialog", "AXAlert": throw Failure.document
+                case kAXSheetRole, "AXDialog", "AXAlert": throw Failure.blocked
                 case kAXToolbarRole, kAXTabGroupRole, kAXButtonRole, kAXStaticTextRole,
                     kAXTextFieldRole, kAXTextAreaRole, kAXImageRole, "AXLink": return
                 default:
@@ -167,7 +169,8 @@ struct MeetCaptionSource<Node: Hashable> {
                 }
             }
             try walk(current, depth: 0)
-            guard docs.count == 1, let doc = docs.first else { throw Failure.document }
+            guard let doc = docs.first else { throw Failure.noPage }
+            guard docs.count == 1 else { throw Failure.document }
             guard let url = address(doc), MeetRoom<Node>.isRoom(url)
             else { throw tab == nil ? Failure.address : Failure.changed }
             let selected = Tab(window: current, document: doc, url: url)
@@ -194,16 +197,33 @@ struct MeetCaptionSource<Node: Hashable> {
                 && !excluded.contains(kind ?? "") && !names.isEmpty && names.allSatisfy(captionLabels.contains)
                 && attribute(node, "AXHidden") as? Bool != true && attribute(node, "AXEditable") as? Bool != true
         }
-        func locate(_ node: Node, depth: Int) throws {
+        func locate(_ node: Node, depth: Int, inControls: Bool = false) throws {
             try visit(depth)
             let role = attribute(node, kAXRoleAttribute) as? String
             if role == kAXButtonRole || role == kAXPopUpButtonRole || role == "AXMenuButton"
                 || role == kAXCheckBoxRole || role == "AXSwitch" {
-                var names = labels(node)
-                if let help = attribute(node, kAXHelpAttribute) as? String { names.append(help) }
-                let markers = names.compactMap(Self.signal)
-                guard !markers.isEmpty, attribute(node, "AXHidden") as? Bool != true,
+                let names = labels(node).map(Self.normalized).filter { !$0.isEmpty }
+                var markers = names.compactMap(Self.signal)
+                if let help = attribute(node, kAXHelpAttribute) as? String,
+                    let marker = Self.signal(Self.normalized(help)) { markers.append(marker) }
+                // A settings menu, tooltip or unrelated button must never
+                // authorize an AXValue lookup. Meet's neutral toggle has an
+                // exact accessible name and exposes aria-pressed separately.
+                let toggle = inControls && (role == kAXButtonRole || role == kAXCheckBoxRole || role == "AXSwitch")
+                    && !names.isEmpty && names.allSatisfy(Self.isCaptionToggle)
+                guard toggle || !markers.isEmpty, attribute(node, "AXHidden") as? Bool != true,
+                    attribute(node, "AXEditable") as? Bool != true,
                     frame(node)?.intersects(viewport) == true else { return }
+                if toggle {
+                    let states = ["AXPressed", kAXSelectedAttribute].compactMap {
+                        Self.toggleState(attribute(node, $0))
+                    }
+                    if states.isEmpty, let fallback = Self.toggleState(attribute(node, kAXValueAttribute)) {
+                        markers.append(fallback)
+                    } else {
+                        markers.append(contentsOf: states)
+                    }
+                }
                 signals.formUnion(markers)
                 return
             }
@@ -213,6 +233,7 @@ struct MeetCaptionSource<Node: Hashable> {
                 attribute(node, "AXEditable") as? Bool != true else { return }
             let subrole = attribute(node, kAXSubroleAttribute) as? String
             if let subrole, excluded.contains(subrole) { return }
+            var controls = inControls || role == kAXToolbarRole
             if role == "AXRegion" || subrole == "AXLandmarkRegion" || subrole == "AXDocumentRegion" {
                 let names = labels(node).map(Self.normalized).filter { !$0.isEmpty }
                 if !names.isEmpty && names.allSatisfy(captionLabels.contains) {
@@ -225,26 +246,30 @@ struct MeetCaptionSource<Node: Hashable> {
                 // Ignore unrelated landmarks (especially chat). Meet can wrap
                 // the bottom toolbar in its own named control region.
                 guard names.allSatisfy(Self.controlRegions.contains) else { return }
+                if !names.isEmpty { controls = true }
             }
-            for child in children(node) { try locate(child, depth: depth + 1) }
+            for child in children(node) { try locate(child, depth: depth + 1, inControls: controls) }
         }
         for node in children(current.document) { try locate(node, depth: 0) }
         guard try selected() == current else { throw Failure.changed }
         let stage: MeetReadiness.Stage
         if signals.contains(.preview) {
             stage = signals.contains(.call) ? .unavailable : .preview
-        } else if !signals.contains(.call) || signals.isSuperset(of: [.on, .off]) {
+        } else if !signals.contains(.call) {
             stage = .unavailable
+        } else if signals.isSuperset(of: [.on, .off]) {
+            stage = .captionsUnknown
         } else if signals.contains(.off) {
             stage = .captionsOff  // Stale rows can outlive the user's click on CC.
         } else {
-            stage = panel != nil || signals.contains(.on) ? .ready : .unavailable
+            stage = panel != nil || signals.contains(.on) ? .ready : .captionsUnknown
         }
         guard capture else { return (current, stage, []) }
         switch stage {
         case .preview: throw Failure.preview
         case .captionsOff: throw Failure.captionsOff
-        case .unavailable: throw signals.contains(.call) ? Failure.unavailable : Failure.call
+        case .captionsUnknown: throw Failure.unavailable
+        case .unavailable: throw Failure.call
         case .ready: break
         }
 
@@ -315,14 +340,33 @@ struct MeetCaptionSource<Node: Hashable> {
         return String(visible).lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    // Only explicit control labels identify the state. The plain name
-    // "Captions" on a button doesn't tell us whether the user has enabled it.
-    private static func signal(_ raw: String) -> Signal? {
-        let name = normalized(raw)
-        let ccLabel = name.replacingOccurrences(
-            of: #"\s*[（(]\s*c\s*[)）]$"#,
-            with: "", options: .regularExpression)
-        switch ccLabel {
+    private static func captionLabel(_ name: String) -> String {
+        name.replacingOccurrences(of: #"\s*[（(]\s*c\s*[)）]$"#, with: "", options: .regularExpression)
+    }
+
+    private static func isCaptionToggle(_ name: String) -> Bool {
+        switch captionLabel(name) {
+        case "captions", "closed captions", "live captions", "captions and translation",
+            "captions and translations", "captions & translation", "captions & translations",
+            "字幕", "实时字幕", "即時字幕", "字幕和翻译", "字幕和翻譯", "字幕與翻譯", "字幕及翻譯":
+            return true
+        default: return false
+        }
+    }
+
+    private static func toggleState(_ value: Any?) -> Signal? {
+        // Ignore strings and mixed/unknown states. NSNumber.boolValue would
+        // incorrectly treat every nonzero value, including mixed, as enabled.
+        guard let number = value as? NSNumber else { return nil }
+        switch number.doubleValue {
+        case 0: return .off
+        case 1: return .on
+        default: return nil
+        }
+    }
+
+    private static func signal(_ name: String) -> Signal? {
+        switch captionLabel(name) {
         case "turn on captions", "turn on closed captions", "show captions", "enable captions", "captions off",
             "开启字幕", "打开字幕", "启用字幕", "显示字幕", "開啟字幕", "啟用字幕", "顯示字幕":
             return .off
@@ -344,8 +388,8 @@ struct MeetCaptionSource<Node: Hashable> {
     }
 
     private static var controlRegions: Set<String> {
-        ["meeting controls", "call controls", "meeting toolbar", "meeting", "会议控件", "会议控制",
-         "會議控制項", "通话控制", "通話控制項", "会议", "會議"]
+        ["meeting controls", "call controls", "in-call controls", "meeting toolbar", "meeting",
+         "会议控件", "会议控制", "會議控制項", "通话控件", "通話控件", "通话控制", "通話控制項", "会议", "會議"]
     }
 
     static var panelLabels: Set<String> {
