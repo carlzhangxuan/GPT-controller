@@ -27,7 +27,9 @@ Direct builds include **Check for Updates…** in the menu bar. The local build 
 3. Pick **ChatGPT** or **Google Meet** in **Overview → Application**. Existing installations start on ChatGPT with their previous assignments. The button beside the picker opens options for the active application. **Settings** covers all profiles, including the controller switch, Bluetooth, thumbsticks, Mac input and Accessibility.
 4. Go to **Mapping** to assign actions or search for a button. **Restore defaults** removes only the selected profile’s local overrides. The menu named after the application handles JSON import and export. Release held buttons before using a new profile.
 
-Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls.
+**Quick switch** — Click the controller icon in the macOS menu bar and choose **ChatGPT** or **Google Meet** under **Profile**. A checkmark shows the current profile. This works with the window closed and keeps the current app in front. Use the separate **Open** command to launch the selected app. The menu and **Overview → Application** share the same selection, even while controls are paused.
+
+Closing the window leaves Sense control running. Use the menu bar to reopen, pause or quit. Before gaming, pause controls.
 
 ## Google Meet in Chrome
 

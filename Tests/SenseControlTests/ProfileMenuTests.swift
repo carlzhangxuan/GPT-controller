@@ -1,0 +1,78 @@
+import AppKit
+import XCTest
+
+@testable import SenseControl
+
+@MainActor
+final class ProfileMenuTests: XCTestCase {
+    // Exercise the actual menu selectors without starting the controller or presenting a window.
+    private func buildMenu(_ app: SenseControlApp) -> NSMenu {
+        _ = NSApplication.shared
+        let menu = NSMenu()
+        app.menuNeedsUpdate(menu)
+        menu.update()
+        return menu
+    }
+
+    func testQuickSwitchAndOverviewUseTheSameSavedSelection() throws {
+        var saved = [Preferences]()
+        let service = Service(preferences: Preferences(), save: { saved.append($0) })
+        let app = SenseControlApp(service: service)
+        let menu = buildMenu(app)
+        XCTAssertTrue(try XCTUnwrap(menu.item(withTitle: "Profile")).isSectionHeader)
+        let choices = menu.items.filter { $0.representedObject is String }
+        XCTAssertEqual(choices.map(\.title), ApplicationProfile.allCases.map(\.name))
+        XCTAssertEqual(choices.filter { $0.state == .on }.map(\.title), ["ChatGPT"])
+        XCTAssertTrue(choices.allSatisfy { $0.isEnabled && $0.submenu == nil })
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "ChatGPT"))
+        XCTAssertTrue(saved.isEmpty)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Google Meet"))
+        XCTAssertEqual(saved.map(\.application), [.googleMeet])
+        XCTAssertEqual(service.prefs.application, .googleMeet)
+        app.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.item(withTitle: "Google Meet")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "ChatGPT")?.state, .off)
+        XCTAssertNotNil(menu.item(withTitle: "Open Google Meet"))
+        service.prefs.application = .chatGPT
+        app.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.item(withTitle: "ChatGPT")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Google Meet")?.state, .off)
+        XCTAssertNotNil(menu.item(withTitle: "Open ChatGPT"))
+        XCTAssertEqual(menu.items.filter { $0.representedObject is String }.count, choices.count)
+    }
+
+    func testQuickSwitchPreservesPauseAndMappingsWithThePanelClosed() {
+        var prefs = Preferences()
+        prefs.enabled = false
+        prefs[.square] = .undo
+        prefs.application = .googleMeet
+        prefs[.square] = .meetCheck
+        let service = Service(preferences: prefs, save: { _ in })
+        service.tab = 3
+        let app = SenseControlApp(service: service)
+        let menu = buildMenu(app)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "ChatGPT"))
+        XCTAssertEqual(service.tab, 0)
+        XCTAssertEqual(service.prefs[.square], .undo)
+        XCTAssertFalse(service.prefs.enabled)
+        service.tab = 1
+        app.menuNeedsUpdate(menu)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Google Meet"))
+        XCTAssertEqual(service.tab, 1)
+        XCTAssertEqual(service.prefs[.square], .meetCheck)
+        XCTAssertFalse(service.prefs.enabled)
+    }
+
+    func testProfileChangeWaitsForShortcutSheet() throws {
+        let service = Service(preferences: Preferences(), save: { _ in XCTFail("Unexpected change") })
+        let app = SenseControlApp(service: service)
+        service.editing = .talk
+        let menu = buildMenu(app)
+        let entry = try XCTUnwrap(menu.item(withTitle: "Google Meet"))
+        XCTAssertFalse(entry.isEnabled)
+        XCTAssertEqual(service.editing, .talk)
+        service.editing = nil
+        menu.update()
+        XCTAssertTrue(entry.isEnabled)
+    }
+}

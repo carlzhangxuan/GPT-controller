@@ -120,7 +120,6 @@ struct PanelView: View {
         }
         .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
         .onChange(of: prefs.application) { _, _ in
-            if service.tab == 3 { service.tab = 0 }
             query = ""
             showAppOptions = false
         }

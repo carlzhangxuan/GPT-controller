@@ -3,22 +3,25 @@ import SwiftUI
 
 @main
 final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
-    private var service: Service!
+    private let service: Service
     private var panel: NSWindow!
     private var item: NSStatusItem!
     private let menu = NSMenu()
     #if SENSE_SPARKLE
         private var updates: AppUpdates!
     #endif
+    init(service: Service) {
+        self.service = service
+        super.init()
+    }
     static func main() {
         let app = NSApplication.shared
-        let delegate = SenseControlApp()
+        let delegate = SenseControlApp(service: Service())
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
         withExtendedLifetime(delegate) { app.run() }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        service = Service()
         let main = NSMenu()
         let appMenu = NSMenu(title: "Sense control")
         appMenu.addItem(
@@ -70,6 +73,15 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         }
         add(service.controller ?? "Waiting for DualSense", nil)
         menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Profile"))
+        for profile in ApplicationProfile.allCases {
+            let entry = menu.addItem(
+                withTitle: profile.name, action: #selector(selectProfile(_:)), keyEquivalent: "")
+            entry.target = self
+            entry.representedObject = profile.rawValue
+            entry.state = service.prefs.application == profile ? .on : .off
+        }
+        menu.addItem(.separator())
         add("Open Sense control", #selector(show), ",")
         add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
         add("Open " + service.prefs.launchName, #selector(openSelectedApp))
@@ -79,6 +91,14 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         #endif
         menu.addItem(.separator())
         add("Quit Sense control", #selector(quit), "q")
+    }
+    // Keep unsaved shortcut edits and modal profile imports on their original profile.
+    private var canSelectProfile: Bool { service.editing == nil && NSApp?.modalWindow == nil }
+    @objc private func selectProfile(_ sender: NSMenuItem) {
+        guard canSelectProfile, let id = sender.representedObject as? String,
+            let profile = ApplicationProfile(rawValue: id), service.prefs.application != profile
+        else { return }
+        service.prefs.application = profile
     }
     @objc private func toggle() { service.prefs.enabled.toggle() }
     @objc private func openSelectedApp() { service.openSelectedApp() }
@@ -92,10 +112,16 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         show()
         return true
     }
-    func applicationDidBecomeActive(_ notification: Notification) { service?.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) { service.refresh() }
     func windowWillClose(_ notification: Notification) { service.microphone.cancel() }
     func windowWillMiniaturize(_ notification: Notification) { service.microphone.cancel() }
     func applicationDidHide(_ notification: Notification) { service.microphone.cancel() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { service?.stop() }
+    func applicationWillTerminate(_ notification: Notification) { service.stop() }
+}
+
+extension SenseControlApp: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(selectProfile(_:)) || canSelectProfile
+    }
 }
