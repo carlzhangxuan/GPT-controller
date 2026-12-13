@@ -20,6 +20,8 @@ The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own
 
 ## First use
 
+Direct builds include **Check for Updates…** in the menu bar. The local build above stays offline. See [Install, update and prepare a signed DMG](DISTRIBUTION.md) for the distribution workflow and an offline rehearsal.
+
 1. Connect your controller using a USB data cable. For Bluetooth, unplug it and turn it off, then hold **Create + PS** until the lights flash. Select **DualSense Wireless Controller** in System Settings → Bluetooth. [Apple’s pairing guide](https://support.apple.com/en-us/111100) shows the buttons.
 2. In Sense control → **Overview**, confirm that the controller is connected and enable **Accessibility** using **Open Settings**. Controller presses only update the status line if access is missing. They never open a permission prompt. This lets the app operate controls in the selected application.
 3. Pick **ChatGPT** or **Google Meet** in **Overview → Application**. Existing installations start on ChatGPT with their previous assignments. The button beside the picker opens options for the active application. **Settings** covers all profiles, including the controller switch, Bluetooth, thumbsticks, Mac input and Accessibility.
