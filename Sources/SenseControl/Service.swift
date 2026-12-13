@@ -266,10 +266,11 @@ final class Service: ObservableObject {
             return
         }
         guard hasControlAccess() else { return }
-        if action == .pointer || action == .modelLayer {
-            if action == .modelLayer, models == nil {
-                models = modelWindow()
-            }
+        if action == .modelLayer {
+            if models == nil { models = modelWindow() }
+            return
+        }
+        if action == .pointer {
             pointerKey = key
             pointer.start(pid: pid, prefs: prefs)
             return
@@ -316,9 +317,12 @@ final class Service: ObservableObject {
         let held = pressed.held.values.contains(.modelLayer)
         let selecting = models?.ownsSelection == true
         if action == .modelLayer {
+            pointer.stop()
+            pointerKey = nil
             if models?.valid != true { endModels() }
             return false
         }
+        if held && (action == .pointer || action == .click) { return true }
         if let direction = ModelDirection(key), held || (selecting && action.isArrow) {
             cancelAction()
             pointer.stop()

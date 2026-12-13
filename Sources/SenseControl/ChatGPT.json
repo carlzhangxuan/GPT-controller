@@ -9,7 +9,7 @@
     "r2": "talk", "cross": "send", "circle": "cancel", "square": "steer",
     "triangle": "lineBreak", "l1": "undo", "l2": "modelLayer", "r1": "click",
     "touch": "open", "up": "up", "down": "down", "left": "left", "right": "right",
-    "l3": "none", "r3": "none", "options": "none", "create": "none"
+    "l3": "pointer", "r3": "none", "options": "none", "create": "none"
   },
   "shortcuts": {
     "talk": "Cmd+Shift+D", "send": "Return", "cancel": "Esc",

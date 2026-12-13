@@ -99,7 +99,7 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone does not open a menu. The sticks retain pointer and scroll control until you use a direction.
+Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone leaves the menu closed and the pointer still. Hold **L3** (press the left stick) for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
@@ -128,11 +128,11 @@ Imported profiles and custom L2 bindings keep their existing assignments. To opt
 | D-pad | Navigate in ChatGPT | Arrow keys |
 | L2 + ↑ / ↓ | Choose model | Select model or recent models |
 | L2 + ← / → | Adjust reasoning effort | Effort controls |
-| L2 + left stick | Move the pointer | Mouse movement |
-| L2 + right stick | Scroll vertically | Scroll wheel |
-| L2 + R1 | Click inside ChatGPT | Left mouse button |
+| L3 + left stick | Move the pointer | Mouse movement |
+| L3 + right stick | Scroll vertically | Scroll wheel |
+| L3 + R1 | Click inside ChatGPT | Left mouse button |
 | Touchpad button | Hold for 0.8 seconds to open the selected app | App activation |
-| L3, R3, Create, Options | Unassigned | — |
+| R3, Create, Options | Unassigned | — |
 
 ![Search and edit controller actions, shortcuts and profiles](Assets/Mapping.png)
 
