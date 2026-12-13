@@ -44,7 +44,14 @@ final class SteerTests: XCTestCase {
     func testSearchAndRemapSteerWithSendOrUseDedicatedButton() throws {
         var p = Preferences()
         let map = ChatKeymap()
-        XCTAssertEqual(p.holdSendMilliseconds, 500)
+        XCTAssertEqual(p.holdSendMilliseconds, 0)
+        XCTAssertEqual(p[.square], .steer)
+        XCTAssertEqual(p[.cross], .send)
+        XCTAssertFalse(map.matches("steer", key: .cross, prefs: p))
+        for query in ["steer", "queue", "square", "□"] {
+            XCTAssertTrue(map.matches(query, key: .square, prefs: p))
+        }
+        p.holdSendMilliseconds = 500
         for query in ["steer", "queue", "X", "×", "send"] {
             XCTAssertTrue(map.matches(query, key: .cross, prefs: p))
         }
@@ -61,7 +68,7 @@ final class SteerTests: XCTestCase {
         XCTAssertEqual(roundTrip.steering.holdSendMilliseconds, 0)
         p.restoreDefaults()
         XCTAssertEqual(p[.cross], .send)
-        XCTAssertEqual(p.holdSendMilliseconds, 500)
+        XCTAssertEqual(p.holdSendMilliseconds, 0)
     }
 
     func testLegacyProfileAndCustomDelaySurviveImport() throws {
@@ -69,13 +76,13 @@ final class SteerTests: XCTestCase {
         profile.queuedMessage = nil
         var p = Preferences()
         p.applyProfile(try MappingProfile.decode(profile.encoded()))
-        XCTAssertEqual(p.holdSendMilliseconds, 500)
+        XCTAssertEqual(p.holdSendMilliseconds, 0)
         p.holdSendMilliseconds = 750
         let saved = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
         XCTAssertEqual(saved.holdSendMilliseconds, 750)
         let exported = try MappingProfile.decode(saved.exportProfile().encoded())
         XCTAssertEqual(exported.steering.holdSendMilliseconds, 750)
-        XCTAssertEqual(exported.steering.steerLabels, ["Steer"])
+        XCTAssertTrue(exported.steering.steerLabels.contains("Steer"))
     }
 
     func testRejectUnsafeQueueSettings() {
@@ -94,32 +101,117 @@ final class SteerTests: XCTestCase {
         XCTAssertThrowsError(try p.validate())
     }
 
+    private typealias Controls = ChatControls<Int>
+    private func item(_ node: Int, _ label: String, _ x: CGFloat, _ y: CGFloat) -> Controls.Control {
+        Controls.Control(node: node, names: [label], frame: CGRect(x: x, y: y, width: 50, height: 26))
+    }
+
     func testOnlyExactQueuedButtonCanSteer() {
-        var controls = QueueControls<Int>(MappingProfile.builtIn.steering)
-        XCTAssertNil(controls.visit(1, names: ["Steer"], enabled: true, group: 100))
-        XCTAssertNil(controls.visit(2, names: ["Delete queued message"], enabled: true, group: 200))
-        for label in ["Send", "Steer draft", "Queue", "Submit", "Retry", "Transcribe and send"] {
-            XCTAssertNil(controls.visit(3, names: [label], enabled: true, group: 200))
+        var c = Controls(profile: .builtIn)
+        c.buttons = [item(1, "Steer", 620, 710), item(2, "Delete queued message", 665, 465)]
+        for name in ["Send", "Steer draft", "Queue", "Submit", "Retry", "Transcribe and send"] {
+            c.buttons.append(item(3, name, 610, 465))
         }
-        guard case .enabled(4) = controls.visit(4, names: [" STEER "], enabled: true, group: 200)
-        else { return XCTFail("Expected the queued action, never the draft button") }
+        XCTAssertNil(c.queuedAction)
+        c.buttons.append(item(4, " STEER ", 595, 466))
+        XCTAssertEqual(c.queuedAction?.node, 4)
     }
 
-    func testDisabledButtonAndReverseOrder() {
-        var controls = QueueControls<Int>(MappingProfile.builtIn.steering)
-        XCTAssertNil(controls.visit(1, names: ["Steer"], enabled: false, group: 100))
-        guard case .disabled = controls.visit(2, names: ["Queued message actions"], enabled: true, group: 100)
-        else { return XCTFail("Disabled action should stop the search") }
+    func testDisabledLatestSteerDoesNotSkipToEarlierMessage() {
+        var c = Controls(profile: .builtIn)
+        c.buttons = [
+            item(1, "Steer", 630, 490), item(2, "Steer", 630, 420),
+            item(3, "Queued message actions", 680, 490), item(4, "Delete queued message", 680, 420),
+        ]
+        c.buttons[0].enabled = false
+        XCTAssertEqual(c.queuedAction?.node, 1)
+        XCTAssertEqual(c.queuedAction?.enabled, false)
     }
 
-    func testQueueLabelsCanChangeWithoutRebuilding() throws {
+    func testSeparateTooltipWrappersWithNoGeometry() {
+        var c = Controls(profile: .builtIn)
+        c.buttons = [
+            .init(node: 1, names: ["Steer"], ancestors: [100, 101, 102]),
+            .init(node: 2, names: ["Queued message actions"], ancestors: [100, 104]),
+        ]
+        XCTAssertEqual(c.queuedAction?.node, 1)
+        c.buttons[1].ancestors = [200, 201]
+        XCTAssertNil(c.queuedAction)
+        c.buttons[0].help = "Submit without interrupting the model"
+        XCTAssertEqual(c.queuedAction?.node, 1)
+    }
+
+    func testHiddenRowActionsAndDraftSteer() {
+        var c = Controls(profile: .builtIn)
+        c.fields = [
+            .init(node: 10, names: ["prompt-textarea"], frame: CGRect(x: 100, y: 520, width: 600, height: 80))
+        ]
+        c.buttons = [item(1, "Steer", 630, 650), item(2, "Dictate", 570, 650)]
+        XCTAssertNil(c.queuedAction)
+        c.buttons.append(item(3, "Steer", 630, 450))
+        XCTAssertEqual(c.queuedAction?.node, 3)
+        c.buttons[2].frame = CGRect(x: 630, y: 30, width: 60, height: 30)
+        XCTAssertNil(c.queuedAction)
+    }
+
+    func testNoAccidentalPressOfComposerSubmitOrDelete() {
+        var c = Controls(profile: .builtIn)
+        c.buttons = [
+            item(1, "Send", 10, 10), item(2, "Steer", 60, 10), item(3, "Dictate", 120, 10),
+            item(4, "Delete queued message", 50, 10),
+        ]
+        XCTAssertNil(c.queuedAction)
+        c.buttons[1].names = ["Submit"]
+        c.buttons[1].help = "Steer"
+        XCTAssertNil(c.queuedAction)
+    }
+
+    func testFocusChoosesOnlyUnambiguousEditor() {
+        var c = Controls(profile: .builtIn)
+        c.fields = [.init(node: 1, names: ["Search"]), .init(node: 2, names: ["Ask ChatGPT"])]
+        c.focused = 1
+        XCTAssertEqual(c.editor?.node, 2)
+        c.fields.append(.init(node: 3, names: ["Message ChatGPT"]))
+        XCTAssertNil(c.editor)
+        c.focused = 3
+        XCTAssertEqual(c.editor?.node, 3)
+        c.fields[2].enabled = false
+        XCTAssertEqual(c.editor?.node, 2)
+    }
+
+    func testAnonymousEditorByMicAndGeometry() {
+        var c = Controls(profile: .builtIn)
+        c.fields = [
+            .init(node: 1, frame: CGRect(x: 30, y: 5, width: 600, height: 20), multiline: true),
+            .init(node: 2, frame: CGRect(x: 30, y: 440, width: 600, height: 120), multiline: true),
+        ]
+        XCTAssertNil(c.editor)
+        c.buttons = [item(3, "Dictate", 490, 575)]
+        XCTAssertEqual(c.editor?.node, 2)
+        c.fields[1].multiline = false
+        XCTAssertNil(c.editor)
+    }
+
+    func testQueueAndFieldLabelsCanChangeWithoutRebuilding() throws {
         var profile = MappingProfile.builtIn
         profile.queuedMessage?.steerLabels = ["Insert now"]
         profile.queuedMessage?.rowLabels = ["Queue options"]
-        let decoded = try MappingProfile.decode(profile.encoded())
-        var controls = QueueControls<Int>(decoded.steering)
-        XCTAssertNil(controls.visit(9, names: ["Insert now"], enabled: true, group: 300))
-        guard case .enabled(9) = controls.visit(10, names: ["Queue options"], enabled: true, group: 300)
-        else { return XCTFail("Profile was ignored") }
+        profile.composerFields?.labels = ["Write a follow-up"]
+        var c = Controls(profile: try MappingProfile.decode(profile.encoded()))
+        c.buttons = [item(1, "Insert now", 300, 400), item(2, "Queue options", 390, 400)]
+        c.fields = [.init(node: 3, names: ["Write a follow-up"])]
+        XCTAssertEqual(c.queuedAction?.node, 1)
+        XCTAssertEqual(c.editor?.node, 3)
+    }
+
+    func testSingleSquarePressAndRepeatedLevelsOnlySteerOnce() {
+        var tracker = PressTracker<PadAction>()
+        let prefs = Preferences()
+        let actions = [Float](arrayLiteral: 1, 1, 0.97, 1, 0, 0).compactMap {
+            tracker.change(.square, value: $0, binding: prefs[.square])
+        }.filter { $0.1 }.map { $0.0 }
+        XCTAssertEqual(actions, [.steer])
+        XCTAssertFalse(PadAction.steer.usesShortcut)
+        XCTAssertNil(ChatKeymap().shortcut(.steer, prefs))
     }
 }

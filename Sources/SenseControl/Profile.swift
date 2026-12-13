@@ -8,9 +8,10 @@ struct QueueMapping: Codable, Equatable {
     var holdSendMilliseconds: Int
     var steerLabels: [String]
     var rowLabels: [String]
+    var steerHelp: [String]?
 
     func validate() throws {
-        let labels = steerLabels + rowLabels
+        let labels = steerLabels + rowLabels + (steerHelp ?? [])
         guard holdSendMilliseconds == 0 || (250...2000).contains(holdSendMilliseconds),
             !steerLabels.isEmpty, !rowLabels.isEmpty, labels.count <= 64,
             labels.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count < 120 }),
@@ -22,6 +23,11 @@ struct QueueMapping: Codable, Equatable {
             })
         else { throw MappingProfile.Invalid(reason: "Check the Steer delay and queued message button names.") }
     }
+}
+
+struct ComposerFields: Codable, Equatable {
+    var identifiers: [String]
+    var labels: [String]
 }
 
 struct MappingProfile: Codable, Equatable {
@@ -36,6 +42,8 @@ struct MappingProfile: Codable, Equatable {
     var commands: [String: PadAction]
     var dictationLabels: [String: [String]]
     // Profiles exported before 1.3 inherit the bundled queue controls.
+    var composerFields: ComposerFields?
+    var fields: ComposerFields { composerFields ?? Self.builtIn.composerFields! }
     var queuedMessage: QueueMapping?
     var steering: QueueMapping { queuedMessage ?? Self.builtIn.queuedMessage! }
 
@@ -50,7 +58,7 @@ struct MappingProfile: Codable, Equatable {
             }
         #endif
         guard let resource, let data = try? Data(contentsOf: resource), let profile = try? decode(data),
-            profile.queuedMessage != nil
+            profile.queuedMessage != nil, profile.composerFields != nil
         else {
             fatalError("Missing or invalid bundled mapping profile.")
         }
@@ -91,6 +99,11 @@ struct MappingProfile: Codable, Equatable {
             throw Invalid(reason: "Dictation and cancel cannot use the send shortcut.")
         }
         try queuedMessage?.validate()
+        if let composerFields {
+            let names = composerFields.identifiers + composerFields.labels
+            guard !names.isEmpty, names.count <= 64, names.allSatisfy({ !$0.isEmpty && $0.count < 120 })
+            else { throw Invalid(reason: "Check the message field names.") }
+        }
         for (raw, labels) in dictationLabels {
             guard DictationButton(rawValue: raw) != nil,
                 labels.allSatisfy({ label in
@@ -132,6 +145,7 @@ extension Preferences {
     }
     func exportProfile() -> MappingProfile {
         var result = profile
+        result.composerFields = profile.fields
         result.queuedMessage = profile.steering
         result.queuedMessage?.holdSendMilliseconds = holdSendMilliseconds
         for key in PadKey.allCases { result.buttons[key.rawValue] = self[key] }

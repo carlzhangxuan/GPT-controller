@@ -41,6 +41,9 @@ struct PanelView: View {
     }
     private var source: String { service.keymap.source(.talk, prefs) }
     private var steerHint: String {
+        if let key = prefs.key(.send), let steer = prefs.key(.steer) {
+            return "Tap \(key) to send. If queued, tap \(steer) to Steer."
+        }
         if let key = prefs.key(.send), prefs.holdSendMilliseconds > 0 {
             return "Tap \(key) to send. If queued, hold \(key) again to Steer."
         }
@@ -139,6 +142,10 @@ struct PanelView: View {
                     Spacer()
                     hint(.send, "Send")
                     Spacer()
+                    if prefs.key(.steer) != nil {
+                        hint(.steer, "Steer")
+                        Spacer()
+                    }
                     hint(.cancel, "Cancel")
                 }
                 Text(steerHint)
@@ -348,7 +355,7 @@ struct PanelView: View {
                     Toggle(
                         "Bring ChatGPT forward from other apps",
                         isOn: Binding(get: { prefs.canSummon }, set: { service.prefs.summonForDictation = $0 }))
-                    Text("Turn this off while gaming. The voice button still works in ChatGPT and Sense control.")
+                    Text("Dictate and Steer can bring ChatGPT forward. Turn this off while gaming.")
                         .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("Audio input") { Service.settings("com.apple.Sound-Settings.extension") }
@@ -388,11 +395,11 @@ struct PanelView: View {
                     Button(service.keymap.shortcut(.send, prefs)?.title ?? "Set key") { service.editing = .send }
                 }
                 steerSetting
-                Text("Hold again to Steer a queued message into the current reply. This works in ChatGPT only.")
+                Text("Use the Steer button for queued messages. You can also enable a long press on Send.")
                     .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Toggle("Require a focused text field", isOn: $service.prefs.checkFocus)
                 Text(
-                    "Use this check for editing and sending. Dictation can start without clicking the message field first."
+                    "Sense control focuses the message field automatically before dictation and sending."
                 )
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Divider()

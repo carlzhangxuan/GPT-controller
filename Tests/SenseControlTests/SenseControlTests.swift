@@ -40,7 +40,7 @@ final class SenseControlTests: XCTestCase {
     func testSwapVoiceKeyAndRestore() {
         var p = Preferences()
         p.moveDictation(to: .square)
-        XCTAssertEqual(p[.r2], .delete)
+        XCTAssertEqual(p[.r2], .steer)
         XCTAssertEqual(p[.square], .talk)
         XCTAssertEqual(p[.cross], .send)
         p.setShortcut(Shortcut(accelerator: "ctrl+alt+F"), for: .talk)

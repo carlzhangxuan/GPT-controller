@@ -29,6 +29,17 @@ final class Service: ObservableObject {
     private var pressed = PressTracker<PadAction>()
     private var composer: Composer?
     private var sendPress = TimedPress<Composer>()
+    private var actionID = 0
+    private var targetPID: pid_t?
+    private var steerBlockedUntil = 0.0
+    private var draft: Composer?
+    private var draftReturnUntil = 0.0
+
+    private func cancelAction() {
+        actionID &+= 1
+        targetPID = nil
+        sendPress.cancel()
+    }
     private var recordingSince: Double = 0
     private var observers: [NSObjectProtocol] = []
     private var summon: DispatchWorkItem?
@@ -47,10 +58,10 @@ final class Service: ObservableObject {
             {
                 [weak self] note in
                 guard let self else { return }
-                self.sendPress.cancel()
                 self.pointer.stop()
                 self.pointerKey = nil
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if next?.processIdentifier != self.targetPID { self.cancelAction() }
                 if let composer = self.composer, let next, next.processIdentifier != composer.pid,
                     !composer.app.isActive
                 {
@@ -127,7 +138,8 @@ final class Service: ObservableObject {
     }
     private func resetInput() {
         interrupt()
-        sendPress.cancel()
+        cancelAction()
+        draft = nil
         pressed = PressTracker<PadAction>()
         keys = []
         lastKey = nil
@@ -158,12 +170,15 @@ final class Service: ObservableObject {
             return
         }
         guard prefs.enabled, action != .none, editing == nil else { return }
-        sendPress.cancel()
+        cancelAction()
         if action == .cancel && phase != .idle {
             interrupt()
             return
         }
-        guard phase == .idle else { return }
+        guard phase == .idle else {
+            if action == .steer || action == .send { report("Wait for dictation to finish.") }
+            return
+        }
         if action == .open {
             summon?.cancel()
             let item = DispatchWorkItem { [weak self] in
@@ -178,7 +193,28 @@ final class Service: ObservableObject {
             begin(key)
             return
         }
-        guard let pid = activePID else { return }
+        if action == .steer {
+            guard hasControlAccess() else { return }
+            requestSteer(key)
+            return
+        }
+        if action == .send, activePID == nil, prefs.canSummon, now < draftReturnUntil, let draft,
+            !draft.app.isTerminated
+        {
+            guard hasControlAccess() else { return }
+            bringForward(draft.app, token: actionID) { [weak self] in
+                guard draft.hasOriginalWindow else {
+                    self?.report("ChatGPT window changed. Send canceled.")
+                    return
+                }
+                self?.submit(draft)
+            }
+            return
+        }
+        guard let pid = activePID else {
+            if action == .send { report("Open a ChatGPT conversation to send.") }
+            return
+        }
         guard hasControlAccess() else { return }
         if action == .pointer {
             pointerKey = key
@@ -189,15 +225,14 @@ final class Service: ObservableObject {
             pointer.click()
             return
         }
-        if action == .send || action == .steer {
+        if action == .send {
             guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier == pid else {
                 return
             }
             let modern = front.bundleIdentifier == prefs.profile.primaryBundle
             let target = Composer(front, prefs: prefs, map: modern ? keymap : ChatKeymap())
-            if action == .steer {
-                steer(target)
-            } else if modern && prefs.holdSendMilliseconds > 0 {
+            targetPID = pid
+            if modern && prefs.holdSendMilliseconds > 0 {
                 let duration = Double(prefs.holdSendMilliseconds) / 1000
                 let token = sendPress.begin(key, now: now, duration: duration, context: target)
                 DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
@@ -205,7 +240,7 @@ final class Service: ObservableObject {
                     self.resolveSend(self.sendPress.timeout(token))
                 }
             } else {
-                keyboard(.send, pid: pid, target: target)
+                submit(target)
             }
             return
         }
@@ -217,45 +252,141 @@ final class Service: ObservableObject {
             hasControlAccess(), result.context.hasOriginalWindow
         else { return }
         switch result.gesture {
-        case .tap: keyboard(.send, pid: result.context.pid, target: result.context)
+        case .tap: submit(result.context)
         case .hold: steer(result.context)
         }
     }
 
-    private func steer(_ target: Composer) {
-        guard FocusTarget.acceptsInput(pid: target.pid, strict: false) else { return }
-        switch target.steerQueued() {
-        case .pressed: status = "Steer requested for the queued message."
-        case .unavailable: report("No queued message with an available Steer button.")
-        case .busy: report("Wait for ChatGPT to finish dictation.")
-        case .uncertain: report("Check the queue in ChatGPT before trying again.")
+    private func bringForward(
+        _ app: NSRunningApplication, token: Int, attempt: Int = 0, then action: @escaping () -> Void
+    ) {
+        guard actionID == token, phase == .idle, editing == nil, prefs.permits(app.bundleIdentifier),
+            !app.isTerminated
+        else { return }
+        targetPID = app.processIdentifier
+        if activePID == targetPID && app.isActive && Composer.hasWindow(app) {
+            action()
+            return
+        }
+        guard attempt < 15 else {
+            report("ChatGPT has no active chat window.")
+            return
+        }
+        if attempt == 0 {
+            if let url = app.bundleURL {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: url, configuration: config)
+            } else {
+                app.activate(options: [])
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.bringForward(app, token: token, attempt: attempt + 1, then: action)
         }
     }
 
-    private func keyboard(_ action: PadAction, pid: pid_t, target: Composer? = nil) {
-        let strict = prefs.checkFocus && action != .newChat && action != .cancel
-        guard FocusTarget.acceptsInput(pid: pid, strict: strict) else {
-            report("Click the ChatGPT message field first.")
+    private func requestSteer(_ key: PadKey) {
+        guard now >= steerBlockedUntil else { return }
+        let bundle = prefs.profile.primaryBundle
+        guard prefs.permits(bundle),
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
+            app.isActive || prefs.canSummon || NSApp.isActive
+        else {
+            report("Open ChatGPT to Steer a queued message.")
             return
+        }
+        status = key.name + " received. Looking for Steer…"
+        bringForward(app, token: actionID) { [weak self] in
+            guard let self else { return }
+            self.steer(Composer(app, prefs: self.prefs, map: self.keymap))
+        }
+    }
+
+    private func steer(_ target: Composer, attempt: Int = 0) {
+        guard now >= steerBlockedUntil else { return }
+        guard phase == .idle, editing == nil, target.hasOriginalWindow, activePID == target.pid,
+            hasControlAccess(), FocusTarget.acceptsInput(pid: target.pid, strict: false)
+        else {
+            report("Steer canceled. Check the active ChatGPT window.")
+            return
+        }
+        let outcome = target.steerQueued()
+        // Wait for an incoming queued row to render. Never retry a press, even on timeout.
+        if (outcome == .unavailable || outcome == .disabled) && attempt < 3 {
+            let token = actionID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+                guard let self, self.actionID == token else { return }
+                self.steer(target, attempt: attempt + 1)
+            }
+            return
+        }
+        switch outcome {
+        case .pressed:
+            steerBlockedUntil = now + 0.75
+            report("Pressed Steer on the queued message.")
+        case .unavailable: report("Steer not found. Check the ChatGPT queue.")
+        case .disabled: report("ChatGPT has disabled Steer for this message.")
+        case .busy: report("Wait for ChatGPT to finish dictation.")
+        case .uncertain:
+            steerBlockedUntil = now + 1.5
+            report("Check the queue in ChatGPT before trying again.")
+        case .changed: report("ChatGPT window changed. Steer canceled.")
+        case .failed: report("Found Steer but ChatGPT rejected the press.")
+        }
+    }
+
+    private func submit(_ target: Composer, attempt: Int = 0) {
+        guard phase == .idle, editing == nil, activePID == target.pid, hasControlAccess(),
+            target.hasOriginalWindow
+        else { return }
+        targetPID = target.pid
+        let focused = target.focusEditor()
+        if !focused && prefs.checkFocus && !FocusTarget.acceptsInput(pid: target.pid, strict: true) {
+            guard attempt < 2 else {
+                report("ChatGPT message field unavailable. Nothing sent.")
+                return
+            }
+            let token = actionID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
+                guard let self, self.actionID == token else { return }
+                self.submit(target, attempt: attempt + 1)
+            }
+            return
+        }
+        guard !target.inspect().busy else {
+            report("Wait for ChatGPT to finish dictation.")
+            return
+        }
+        guard target.hasOriginalWindow,
+            FocusTarget.acceptsInput(pid: target.pid, strict: prefs.checkFocus && !focused)
+        else { return }
+        guard gate.allowSend(now: now) else {
+            status = "Send paused briefly after dictation or a previous send."
+            return
+        }
+        if keyboard(.send, pid: target.pid, composerFocused: focused) {
+            draft = nil
+            status = "Send shortcut sent to ChatGPT."
+        }
+    }
+
+    @discardableResult private func keyboard(_ action: PadAction, pid: pid_t, composerFocused: Bool = false)
+        -> Bool
+    {
+        let strict = prefs.checkFocus && action != .newChat && action != .cancel && !composerFocused
+        guard FocusTarget.acceptsInput(pid: pid, strict: strict) else {
+            report("No editable ChatGPT field is available.")
+            return false
         }
         let map =
             NSWorkspace.shared.frontmostApplication?.bundleIdentifier == prefs.profile.classicBundle
             ? ChatKeymap() : keymap
         guard let stroke = map.shortcut(action, prefs)?.stroke else {
             report("Set a shortcut in Mapping.")
-            return
+            return false
         }
-        if action == .send {
-            guard gate.allowSend(now: now) else { return }
-            guard let target else { return }
-            if target.inspect().busy {
-                report("Wait for ChatGPT to finish dictation.")
-                return
-            }
-            guard target.hasOriginalWindow else { return }
-            status = ""
-        }
-        stroke.post(to: pid)
+        return stroke.post(to: pid)
     }
     func openGPT() { launch(prefs.openApp, token: nil) }
     private func launch(_ bundle: String, token: Int?) {
@@ -287,6 +418,7 @@ final class Service: ObservableObject {
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
         guard hasControlAccess() else { return }
         guard let token = gate.start(key) else { return }
+        draft = nil
         pointer.stop()
         phase = gate.phase
         status = ""
@@ -318,6 +450,8 @@ final class Service: ObservableObject {
         let modern = app.bundleIdentifier == prefs.profile.primaryBundle
         if modern { keymap = ChatKeymap.load(profile: prefs.profile) }
         let composer = Composer(app, prefs: prefs, map: modern ? keymap : ChatKeymap())
+        // Keep the native dictation shortcut available even during an initially sparse AX tree.
+        _ = composer.focusEditor()
         guard composer.start() else {
             resetVoice()
             report("Check the ChatGPT Dictate button and shortcut.")
@@ -368,6 +502,11 @@ final class Service: ObservableObject {
             if attempt < 36, composer.app.isActive, composer.inspect().busy {
                 self.waitForDraft(composer, token: token, attempt: attempt + 1)
             } else {
+                if composer.hasOriginalWindow {
+                    self.draft = composer
+                    self.draftReturnUntil = self.now + 60
+                    _ = composer.focusEditor()
+                }
                 self.resetVoice()
             }
         }

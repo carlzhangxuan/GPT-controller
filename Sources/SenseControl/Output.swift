@@ -19,7 +19,7 @@ enum FocusTarget {
         if let field {
             let role = attribute(field, kAXRoleAttribute as CFString) as? String
             let subrole = attribute(field, kAXSubroleAttribute as CFString) as? String
-            guard subrole != "AXSecureTextField" else { return false }
+            guard subrole != "AXSecureTextField", !strict || subrole != "AXSearchField" else { return false }
             if strict && !(["AXTextArea", "AXTextField", "AXComboBox"].contains(role ?? "")) {
                 var writable = DarwinBoolean(false)
                 AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &writable)

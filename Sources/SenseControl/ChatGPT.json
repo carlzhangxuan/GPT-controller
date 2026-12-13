@@ -6,7 +6,7 @@
   "voiceMode": "toggle",
   "classicVoiceMode": "buttons",
   "buttons": {
-    "r2": "talk", "cross": "send", "circle": "cancel", "square": "delete",
+    "r2": "talk", "cross": "send", "circle": "cancel", "square": "steer",
     "triangle": "lineBreak", "l1": "undo", "l2": "pointer", "r1": "click",
     "touch": "open", "up": "up", "down": "down", "left": "left", "right": "right",
     "l3": "none", "r3": "none", "options": "none", "create": "none"
@@ -24,9 +24,14 @@
     "newThread": "newChat"
   },
   "queuedMessage": {
-    "holdSendMilliseconds": 500,
-    "steerLabels": ["Steer"],
+    "holdSendMilliseconds": 0,
+    "steerLabels": ["Steer", "Steer message", "Steer queued message"],
+    "steerHelp": ["Submit without interrupting the model"],
     "rowLabels": ["Delete queued message", "Queued message actions"]
+  },
+  "composerFields": {
+    "identifiers": ["prompt-textarea", "chat-input", "composer-input"],
+    "labels": ["Ask ChatGPT", "Message ChatGPT", "Ask anything", "Work on anything", "Do anything", "Ask Codex to do anything", "Add a follow-up", "Message Codex", "Prompt"]
   },
   "dictationLabels": {
     "start": ["Dictate","Dictate a message","Start dictation","Dictation"],
