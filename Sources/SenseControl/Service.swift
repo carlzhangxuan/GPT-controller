@@ -372,7 +372,26 @@ final class Service: ObservableObject {
             target.hasOriginalWindow
         else { return }
         targetPID = target.pid
-        let focused = target.focusEditor()
+        let delay = gate.remainingSettleTime(now: now)
+        if delay > 0 {
+            let token = actionID
+            status = "Waiting for the draft to settle…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.actionID == token else { return }
+                self.submit(target, attempt: attempt)
+            }
+            return
+        }
+        let previousCard =
+            draft?.answeringQuestion == true && draft?.hasOriginalWindow == true && now < draftReturnUntil
+        if previousCard { target.answerField = draft?.answerField }
+        let snapshot = target.controls(queue: false)
+        if snapshot.question != nil || previousCard || target.answeringQuestion {
+            target.answeringQuestion = true
+            submitQuestion(target, card: snapshot.question, attempt: attempt)
+            return
+        }
+        let focused = target.focusEditor(using: snapshot)
         if !focused && prefs.checkFocus && !FocusTarget.acceptsInput(pid: target.pid, strict: true) {
             guard attempt < 2 else {
                 report("ChatGPT message field unavailable. Nothing sent.")
@@ -399,6 +418,58 @@ final class Service: ObservableObject {
         if keyboard(.send, pid: target.pid, composerFocused: focused) {
             draft = nil
             status = "Send shortcut sent to ChatGPT."
+        }
+    }
+
+    // The card owns this press. Never fall through to Return in the main draft.
+    private func submitQuestion(_ target: Composer, card: Composer.Controls.QuestionCard?, attempt: Int) {
+        let token = actionID
+        guard let action = card?.action, action.enabled else {
+            if attempt < 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { [weak self] in
+                    guard let self, self.actionID == token else { return }
+                    self.submit(target, attempt: attempt + 1)
+                }
+            } else {
+                report("Question Send is unavailable. Nothing sent.")
+            }
+            return
+        }
+        guard !target.inspect().busy, FocusTarget.acceptsInput(pid: target.pid, strict: false),
+            target.hasOriginalWindow
+        else {
+            report("Question not ready. Nothing sent.")
+            return
+        }
+        guard gate.allowSend(now: now) else { return }
+        guard let point = target.hoverButton(action.node) else {
+            report("Question Send is covered or the pointer is busy.")
+            return
+        }
+        status = "Question answer ready. Checking Send…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+            defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { point.restore() } }
+            guard let self, self.actionID == token, self.phase == .idle, self.editing == nil,
+                self.activePID == target.pid, self.hasControlAccess()
+            else { return }
+            guard target.clickQuestionButton(action, point: point) else {
+                self.report("Question button moved or changed. Nothing sent.")
+                return
+            }
+            self.status = "Question button clicked. Checking the card…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                guard let self, self.actionID == token, self.activePID == target.pid, target.hasOriginalWindow
+                else { return }
+                let after = target.controls(queue: false)
+                if after.question?.action?.node == action.node {
+                    self.report("Question button still visible. Check the answer.")
+                } else if after.question != nil || after.editor != nil {
+                    self.draft = nil
+                    self.status = "Question card changed. Check ChatGPT."
+                } else {
+                    self.status = "Question submission unconfirmed. Check ChatGPT."
+                }
+            }
         }
     }
 
@@ -537,6 +608,7 @@ final class Service: ObservableObject {
                     self.draft = composer
                     self.draftReturnUntil = self.now + 60
                     _ = composer.focusEditor()
+                    if composer.answeringQuestion { self.status = "Question answer ready. Press Send to submit." }
                 }
                 self.resetVoice()
             }

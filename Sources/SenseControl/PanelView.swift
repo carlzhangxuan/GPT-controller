@@ -406,7 +406,7 @@ struct PanelView: View {
                     .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Toggle("Require a focused text field", isOn: $service.prefs.checkFocus)
                 Text(
-                    "Sense control focuses the message field automatically before dictation and sending."
+                    "Send uses the active question card first. Otherwise it focuses the ChatGPT message field."
                 )
                 .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                 Divider()

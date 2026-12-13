@@ -30,6 +30,11 @@
     "steerHelp": ["Submit without interrupting the model"],
     "rowLabels": ["Delete queued message", "Queued message actions"]
   },
+  "questionCard": {
+    "fields": ["Type here", "Type something else", "Type your answer", "Write your answer", "Add a response", "Write your own answer", "Enter your answer", "Other", "Your answer", "Add a note", "Or write your own response", "No, and tell ChatGPT what to do differently"],
+    "markers": ["Skip", "Skip question", "Dismiss", "Next question", "Previous question", "Rate question", "Good question", "Bad question"],
+    "actions": ["Send", "Submit", "Send answer", "Submit answer", "Submit answers", "Next", "Continue"]
+  },
   "composerFields": {
     "identifiers": ["prompt-textarea", "chat-input", "composer-input"],
     "labels": ["Ask ChatGPT", "Message ChatGPT", "Ask anything", "Work on anything", "Do anything", "Ask Codex to do anything", "Add a follow-up", "Message Codex", "Prompt"]

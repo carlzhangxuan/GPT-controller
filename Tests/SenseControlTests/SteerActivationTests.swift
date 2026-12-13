@@ -8,7 +8,7 @@ final class SteerActivationTests: XCTestCase {
     private let start = CGPoint(x: 110, y: 190)
 
     func testOneRealMousePairAtVerifiedCenterOnSecondDisplay() throws {
-        let p = try XCTUnwrap(SteerPoint(bounds: frame, previous: start))
+        let p = try XCTUnwrap(ButtonPoint(bounds: frame, previous: start))
         XCTAssertEqual(p.location, CGPoint(x: -405, y: -68))
         let pair = p.clickEvents(bounds: frame, position: p.location, matchingHit: true, mouseFree: true)
         XCTAssertEqual(pair.map(\.type), [.leftMouseDown, .leftMouseUp])
@@ -20,8 +20,8 @@ final class SteerActivationTests: XCTestCase {
     }
 
     func testNoClickOnCoverDragMotionOrStaleFrame() throws {
-        let p = try XCTUnwrap(SteerPoint(bounds: frame, previous: start))
-        XCTAssertNil(SteerPoint(bounds: .zero, previous: start))
+        let p = try XCTUnwrap(ButtonPoint(bounds: frame, previous: start))
+        XCTAssertNil(ButtonPoint(bounds: .zero, previous: start))
         XCTAssertTrue(
             p.clickEvents(bounds: frame, position: p.location, matchingHit: false, mouseFree: true).isEmpty)
         XCTAssertTrue(

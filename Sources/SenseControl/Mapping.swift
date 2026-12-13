@@ -104,6 +104,8 @@ struct VoiceGate {
     private(set) var owner: PadKey?
     private(set) var generation = 0
     private var nextSend = 0.0
+    private var settlingUntil = 0.0
+    func remainingSettleTime(now: Double) -> Double { max(0, settlingUntil - now) }
     mutating func start(_ key: PadKey) -> Int? {
         guard phase == .idle else { return nil }
         generation += 1
@@ -131,7 +133,10 @@ struct VoiceGate {
         phase = .idle
         owner = nil
     }
-    mutating func lockAfterDictation(now: Double) { nextSend = now + 0.4 }
+    mutating func lockAfterDictation(now: Double) {
+        settlingUntil = now + 0.4
+        nextSend = max(nextSend, settlingUntil)
+    }
     mutating func allowSend(now: Double) -> Bool {
         guard phase == .idle, now >= nextSend else { return false }
         nextSend = now + 0.65

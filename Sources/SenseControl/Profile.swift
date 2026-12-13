@@ -45,6 +45,8 @@ struct MappingProfile: Codable, Equatable {
     var commands: [String: PadAction]
     var dictationLabels: [String: [String]]
     // Profiles exported before 1.3 inherit the bundled queue controls.
+    var questionCard: QuestionMapping?
+    var questions: QuestionMapping { questionCard ?? Self.builtIn.questionCard! }
     var composerFields: ComposerFields?
     var fields: ComposerFields { composerFields ?? Self.builtIn.composerFields! }
     var queuedMessage: QueueMapping?
@@ -61,7 +63,7 @@ struct MappingProfile: Codable, Equatable {
             }
         #endif
         guard let resource, let data = try? Data(contentsOf: resource), let profile = try? decode(data),
-            profile.queuedMessage != nil, profile.composerFields != nil
+            profile.queuedMessage != nil, profile.composerFields != nil, profile.questionCard != nil
         else {
             fatalError("Missing or invalid bundled mapping profile.")
         }
@@ -102,6 +104,7 @@ struct MappingProfile: Codable, Equatable {
             throw Invalid(reason: "Dictation and cancel cannot use the send shortcut.")
         }
         try queuedMessage?.validate()
+        try questionCard?.validate()
         if let composerFields {
             let names = composerFields.identifiers + composerFields.labels
             guard !names.isEmpty, names.count <= 64, names.allSatisfy({ !$0.isEmpty && $0.count < 120 })
@@ -148,6 +151,7 @@ extension Preferences {
     }
     func exportProfile() -> MappingProfile {
         var result = profile
+        result.questionCard = profile.questions
         result.composerFields = profile.fields
         result.queuedMessage = profile.steering
         result.queuedMessage?.holdSendMilliseconds = holdSendMilliseconds

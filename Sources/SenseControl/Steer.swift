@@ -32,7 +32,7 @@ struct QueueObservation<Node: Hashable> {
     }
 }
 
-struct SteerPoint {
+struct ButtonPoint {
     let location: CGPoint
     let previous: CGPoint
 
@@ -106,7 +106,7 @@ extension Composer {
     struct SteerTarget {
         let node: AXUIElement
         let observation: Observation
-        let point: SteerPoint?
+        let point: ButtonPoint?
     }
     enum Preparation {
         case ready(SteerTarget)
@@ -124,11 +124,35 @@ extension Composer {
         if method == .press {
             return .ready(SteerTarget(node: action.node, observation: observation, point: nil))
         }
-        guard let frame = Self.controlFrame(action.node), let current = CGEvent(source: nil)?.location,
-            let point = SteerPoint(bounds: frame, previous: current),
-            ownedHit(at: point.location) != nil, hasOriginalWindow, point.hover()
-        else { return .obscured }
+        guard let point = hoverButton(action.node) else { return .obscured }
         return .ready(SteerTarget(node: action.node, observation: observation, point: point))
+    }
+
+    func hoverButton(_ node: AXUIElement) -> ButtonPoint? {
+        guard let frame = Self.controlFrame(node), let current = CGEvent(source: nil)?.location,
+            let point = ButtonPoint(bounds: frame, previous: current),
+            ownedHit(at: point.location) != nil, hasOriginalWindow, point.hover()
+        else { return nil }
+        return point
+    }
+
+    private func clickButton(_ node: AXUIElement, point: ButtonPoint) -> Bool {
+        guard let frame = Self.controlFrame(node) else { return false }
+        let matches = hitsButton(node, at: point.location)
+        return hasOriginalWindow && point.click(bounds: frame, matchingHit: matches)
+    }
+
+    func clickQuestionButton(_ action: Controls.Control, point: ButtonPoint) -> Bool {
+        guard hasOriginalWindow, Self.read(action.node, kAXEnabledAttribute) as? Bool != false else {
+            return false
+        }
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
+            Self.read(action.node, $0) as? String
+        }
+        let current = Controls.Control(node: action.node, names: labels)
+        let originals = profile.questions.actions.filter { action.matchesCardLabel([$0]) }
+        guard current.matchesCardLabel(originals) else { return false }
+        return clickButton(action.node, point: point)
     }
 
     private func ownedHit(at point: CGPoint) -> AXUIElement? {
@@ -162,9 +186,7 @@ extension Composer {
     func activateSteer(_ action: SteerTarget) -> Bool {
         guard hasOriginalWindow, isSteerButton(action.node) else { return false }
         if let point = action.point {
-            guard let frame = Self.controlFrame(action.node) else { return false }
-            let matches = hitsButton(action.node, at: point.location)
-            return hasOriginalWindow && point.click(bounds: frame, matchingHit: matches)
+            return clickButton(action.node, point: point)
         }
         let result = AXUIElementPerformAction(action.node, kAXPressAction as CFString)
         return result == .success || result == .cannotComplete
