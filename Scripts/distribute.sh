@@ -7,7 +7,7 @@ mode=${1:-}
 account=com.carlzhangxuan.SenseControl
 base=https://github.com/carlzhangxuan/GPT-controller/releases
 case "$mode" in
-  rehearse|init-key) ;;
+  rehearse|init-key|local) ;;
   github)
     [[ -z "$(git status --porcelain)" ]] || fail "Package the committed source from a clean checkout."
     ;;
@@ -17,7 +17,7 @@ case "$mode" in
     [[ -z "$(git status --porcelain)" ]] || fail "Release from a clean checkout."
     security find-identity -v -p codesigning | grep -F "\"$DEVELOPER_ID\"" >/dev/null || fail "Signing identity unavailable."
     ;;
-  *) fail "Usage: $0 rehearse | init-key | github | release" ;;
+  *) fail "Usage: $0 rehearse | init-key | local | github | release" ;;
 esac
 [[ "$(uname -m)" == arm64 ]] || fail "Build on Apple silicon without Rosetta."
 tmp=$(mktemp -d /private/tmp/sense-control.XXXXXX)
@@ -71,9 +71,13 @@ else
     timestamp=--timestamp=none
   fi
   key=(--account "$account")
-  public=$("$tools/generate_keys" --account "$account" -p)
-  expected=$(cat "$tmp/src/Assets/UpdatePublicKey.txt")
-  [[ -n "$public" && "$public" == "$expected" && "$public" == "${SPARKLE_PUBLIC_KEY:-$expected}" ]] || fail "Unexpected Sparkle signing key."
+  # Local clients need only the repository public key. Only generate_appcast
+  # needs the private key for publication. Verify its output against this pin.
+  public=$(cat "$tmp/src/Assets/UpdatePublicKey.txt")
+  [[ -n "$public" ]] || fail "Missing Sparkle public key."
+  if [[ $mode == release ]]; then
+    [[ "$public" == "$SPARKLE_PUBLIC_KEY" ]] || fail "Unexpected Sparkle signing key."
+  fi
   plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
   plutil -insert SUAutomaticallyUpdate -bool YES "$plist"
   plutil -insert SUScheduledCheckInterval -integer 86400 "$plist"
@@ -125,11 +129,19 @@ if [[ "$mode" == release ]]; then
   spctl --assess --type execute --verbose "$app"
 fi
 cd "$tmp/artifacts"
-if [[ $mode == github ]]; then
+if [[ $mode == github || $mode == local ]]; then
   package="$name.zip"
   ditto -c -k --norsrc --keepParent "$app" "$package"
   ditto -x -k "$package" "$tmp/unpacked"
   codesign --verify --deep --strict "$tmp/unpacked/Sense control.app"
+  if [[ $mode == local ]]; then
+    shasum -a 256 "$package" > SHA256SUMS.txt
+    mkdir -p "$dest"
+    cp -X "$package" SHA256SUMS.txt "$dest/"
+    (cd "$dest" && shasum -a 256 -c SHA256SUMS.txt)
+    echo "Verified local app at $dest"
+    exit 0
+  fi
 else
   ln -s /Applications "$tmp/image/Applications"
   package="$name.dmg"
@@ -150,18 +162,7 @@ xml() { xmllint --xpath "string($1)" appcast.xml; }
 [[ "$(xml '//*[local-name()="shortVersionString"]')" == "$version" ]] || fail "Wrong version."
 signature=$(xml '//enclosure/@*[local-name()="edSignature"]')
 [[ -n "$signature" ]] || fail "Missing update signature."
-"$tools/sign_update" "${key[@]}" --verify appcast.xml
-"$tools/sign_update" "${key[@]}" --verify "$package" "$signature"
-cp "$package" "$tmp/modified"
-echo 'modified' >> "$tmp/modified"
-if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified" "$signature" >/dev/null 2>&1; then
-  fail "Incorrect update signature accepted."
-fi
-sed 's|<title>Sense control</title>|<title>Changed</title>|' appcast.xml > "$tmp/modified.xml"
-if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.xml" >/dev/null 2>&1; then
-  fail "Incorrect feed signature accepted."
-fi
-echo "Rejected modified package and feed."
+swift "$tmp/src/Scripts/VerifyUpdate.swift" "$public" appcast.xml "$package" "$signature"
 shasum -a 256 "$package" appcast.xml > SHA256SUMS.txt
 mkdir -p "$dest"
 cp -X "$package" appcast.xml SHA256SUMS.txt "$dest/"

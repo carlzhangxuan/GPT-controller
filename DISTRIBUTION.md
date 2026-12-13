@@ -8,9 +8,13 @@ Download the ZIP or DMG from the project's [latest GitHub release](https://githu
 
 The update-enabled builds default to daily checks and background downloads with installation on quit. An arrow on the menu bar icon indicates a scheduled reminder. Review [Settings](GUIDE.md#updates-and-launch-at-login) to change these preferences. Local development builds from `./build.sh` provide a manual GitHub link.
 
+## Build a local update client
+
+Use `./Scripts/distribute.sh local` to build the current committed source with the production public key and GitHub feed. The result in `dist/local/<version>-<build>/` can receive updates. This mode does not request Keychain access, create a signed feed or publish a release. On an older Latest release without a feed, a manual check explains that signed updates are pending.
+
 ## Package a GitHub ZIP with automatic updates
 
-Run `./Scripts/distribute.sh github` on the signing Mac from a clean checkout. The script tests and builds the committed source, embeds Sparkle and verifies the signed ZIP and feed. It uses the private key in the macOS Keychain for `com.carlzhangxuan.SenseControl` and compares its public key with `Assets/UpdatePublicKey.txt`. Keep the same key across releases. Never commit the private key.
+Run `./Scripts/distribute.sh github` on the signing Mac from a clean checkout. The script tests and builds the committed source, embeds Sparkle and verifies the signed ZIP and feed. Only Sparkle’s feed generator needs the signing key in the macOS Keychain for `com.carlzhangxuan.SenseControl`. The verification step uses only `Assets/UpdatePublicKey.txt`. Keep the same key across releases. Never commit the private key.
 
 Publish the ZIP, `appcast.xml` and `SHA256SUMS.txt` from the same `dist/github/<version>-<build>/` directory. Increase both version fields for every release. The script does not upload files. The app checks [the signed feed on Latest](https://github.com/carlzhangxuan/GPT-controller/releases/latest/download/appcast.xml) and fetches the versioned ZIP referenced inside it. Every Latest release from 1.11.0 onward must include its signed feed. Missing or invalid signatures prevent updates. GitHub checks reveal ordinary network request information, such as the app version and IP address, to GitHub.
 
