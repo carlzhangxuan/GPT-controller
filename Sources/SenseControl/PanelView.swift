@@ -438,7 +438,7 @@ struct PanelView: View {
     }
     private var modelHint: String? {
         guard let key = prefs.key(.modelLayer) else { return nil }
-        return "Hold \(key)  ·  ←→ Effort  ·  ↑ Models  ·  × Confirm"
+        return "\(key) · Left stick / ←→ Effort · ↑ Models · × Confirm"
     }
 
     private var applicationOptions: some View {

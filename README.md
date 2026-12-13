@@ -99,13 +99,13 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-With ChatGPT in front, press **L2** to open the effort panel. Hold L2 and use **← →** for effort. Press **↑** once to open **Select model**. Release L2 and use the D-pad to navigate the list, then press **×** to choose or **○** to exit. L2 never activates the pointer. Hold **L3** for pointer controls.
+With ChatGPT in front, press **L2** to open the effort panel. Use the **left stick** or **← →** to adjust effort. Each sideways push changes one step. Center the stick to rearm it. Press **↑** once to open **Select model**. Release L2 and use the D-pad to navigate the list, then press **×** to choose or **○** to exit. Stick input stops at the model list. L2 never activates the pointer. Hold **L3** for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
 | ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
 | Press L2 | Show the effort panel immediately |
-| ← → in the effort panel | Adjust reasoning effort |
+| Left stick or D-pad ← → in the effort panel | Adjust reasoning effort |
 | First ↑ in the effort panel | Open Select model without moving the selection |
 | D-pad in Select model | Navigate with or without L2 |
 | × during selection | Activate the focused menu choice when it can be verified |

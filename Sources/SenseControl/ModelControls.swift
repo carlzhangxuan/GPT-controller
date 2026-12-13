@@ -84,7 +84,7 @@ final class ModelControls {
     private let status: (String) -> Void
     private let later: (Double, @escaping () -> Void) -> Void
     private enum Step {
-        case arrow(Int)
+        case arrow(Int, effortOnly: Bool)
         case confirm
     }
     private var steps: [Step] = []
@@ -92,6 +92,8 @@ final class ModelControls {
     private var generation = 0
     private var confirming = false
     private var listed = false
+    private var stickArmed = false
+    private var acceptsStick = false
     private(set) var ownsSelection = false
     var valid: Bool { window.valid }
 
@@ -106,7 +108,27 @@ final class ModelControls {
         self.later = later
     }
 
-    func pressModifier() { begin(composer: true) { window.open(.effortPicker) } }
+    func pressModifier(stick: Stick = Stick()) {
+        begin(composer: true) {
+            acceptsStick = true
+            stickArmed = hypot(stick.x, stick.y) <= 0.30
+            return window.open(.effortPicker)
+        }
+    }
+
+    // Each horizontal push is one step. Ignore drift and an already tilted stick.
+    func moveStick(_ stick: Stick) {
+        guard acceptsStick, !listed, !confirming else { return }
+        if hypot(stick.x, stick.y) <= 0.30 {
+            stickArmed = true
+            return
+        }
+        guard stickArmed, abs(stick.x) >= 0.60, abs(stick.x) > abs(stick.y) else { return }
+        stickArmed = false
+        guard steps.count < 24 else { return }
+        steps.append(.arrow(stick.x < 0 ? kVK_LeftArrow : kVK_RightArrow, effortOnly: true))
+        run()
+    }
 
     func select(_ action: PadAction) {
         guard action.isPicker else { return }
@@ -119,6 +141,7 @@ final class ModelControls {
         cancel()
         ownsSelection = true
         guard start() else {
+            acceptsStick = false
             ownsSelection = composer
             status(
                 composer ? "Model button unavailable. Press ○ to exit." : "Shortcut unavailable. Check Mapping."
@@ -141,7 +164,7 @@ final class ModelControls {
             if let screen = self.window.screen, !requireList || screen == .models {
                 self.listed = screen == .models
                 self.busy = false
-                self.status(self.listed ? "Models · ↑↓ Choose · × Confirm" : "Effort · ←→ Adjust · ↑ Models")
+                self.status(self.listed ? "Models · ↑↓ Choose · × Confirm" : "Effort · Left stick or ←→ · ↑ Models")
                 self.run()
             } else if remaining > 0 {
                 self.waitForMenu(remaining - 1, requireList: requireList)
@@ -153,7 +176,7 @@ final class ModelControls {
 
     func navigate(_ direction: ModelDirection) {
         guard ownsSelection, !confirming, steps.count < 24 else { return }
-        steps.append(.arrow(direction.code))
+        steps.append(.arrow(direction.code, effortOnly: false))
         run()
     }
 
@@ -167,6 +190,7 @@ final class ModelControls {
     func cancel(dismiss: Bool = false) {
         generation &+= 1
         steps.removeAll()
+        acceptsStick = false
         listed = false
         if dismiss && ownsSelection && window.valid && window.screen != nil { window.dismiss() }
         confirming = false
@@ -189,8 +213,13 @@ final class ModelControls {
         }
         listed = screen == .models
         switch steps.removeFirst() {
-        case .arrow(let code):
+        case .arrow(let code, let effortOnly):
+            if listed && effortOnly {
+                run()
+                return
+            }
             if !listed && code == kVK_UpArrow {
+                acceptsStick = false
                 guard window.expandModels() else {
                     stopNavigation()
                     return

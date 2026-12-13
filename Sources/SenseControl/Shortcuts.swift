@@ -135,7 +135,7 @@ struct ChatKeymap {
             .send: prefs.holdSendMilliseconds > 0 ? "submit enter hold steer queue" : "submit enter",
             .cancel: "cancel escape", .lineBreak: "newline linebreak",
             .pointer: "mouse stick scroll", .delete: "erase", .open: "launch",
-            .modelLayer: "model models reasoning effort power dpad d-pad arrows",
+            .modelLayer: "model models reasoning effort power dpad d-pad arrows left stick joystick",
             .modelPicker: "model recent models", .effortPicker: "reasoning effort power",
             .meetMic: "microphone audio mute unmute", .meetCamera: "camera cam video preview",
             .meetCheck: "test microphone level sound audio preview",

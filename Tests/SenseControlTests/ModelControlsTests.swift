@@ -88,6 +88,54 @@ final class ModelControlsTests: XCTestCase {
         XCTAssertFalse(session.ownsSelection)
     }
 
+    func testStickAndPadInterleaveWhileEffortPanelOpens() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        session.moveStick(Stick(x: -0.8))
+        session.moveStick(Stick(x: -1))
+        session.navigate(ModelDirection(.right)!)
+        session.moveStick(Stick(x: -0.4))
+        session.moveStick(Stick(x: -0.7))
+        session.moveStick(Stick(x: 0.1))
+        session.moveStick(Stick(x: 1))
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "←", "→", "→"])
+    }
+
+    func testStickNeedsCenterAndIgnoresDriftAndVerticalInput() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier(stick: Stick(x: 1))
+        target.flush()
+        session.moveStick(Stick(x: 0.9))
+        session.moveStick(Stick())
+        session.moveStick(Stick(x: 0.45))
+        session.moveStick(Stick(x: 0.62, y: 0.77))
+        XCTAssertEqual(target.events, ["effortPicker"])
+        session.moveStick(Stick(x: -0.9))
+        XCTAssertEqual(target.events, ["effortPicker", "←"])
+    }
+
+    func testStickCannotLeakIntoModelListOrAfterCancel() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        session.navigate(ModelDirection(.up)!)
+        session.moveStick(Stick(x: 1))
+        target.flush()
+        session.moveStick(Stick())
+        session.moveStick(Stick(x: -1))
+        session.navigate(ModelDirection(.down)!)
+        session.confirm()
+        target.flush()
+        session.pressModifier()
+        session.moveStick(Stick(x: 1))
+        session.cancel()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "expand", "↓", "confirm", "effortPicker"])
+    }
+
     func testDelayedMenu() {
         let target = Window()
         let session = target.make()
