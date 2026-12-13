@@ -128,14 +128,14 @@ struct ChatKeymap {
     }
     func matches(_ query: String, key: PadKey, prefs: Preferences) -> Bool {
         let action = prefs[key]
-        let shortcut = shortcut(action, prefs)
+        let shortcut = shortcut(action == .modelLayer ? .effortPicker : action, prefs)
         let aliases: [PadAction: String] = [
             .talk: "GPT voice mic microphone speech talk dictate dictation",
             .steer: "queue queued message steer",
             .send: prefs.holdSendMilliseconds > 0 ? "submit enter hold steer queue" : "submit enter",
             .cancel: "cancel escape", .lineBreak: "newline linebreak",
             .pointer: "mouse stick scroll", .delete: "erase", .open: "launch",
-            .modelLayer: "model models reasoning effort power dpad d-pad arrows",
+            .modelLayer: "model models reasoning effort power dpad d-pad arrows left stick joystick",
             .modelPicker: "model recent models", .effortPicker: "reasoning effort power",
             .meetMic: "microphone audio mute unmute preview in call", .meetCamera: "camera cam video preview in call",
             .meetHoldMic: "microphone audio mute unmute temporary push to talk preview in call",
@@ -153,11 +153,6 @@ struct ChatKeymap {
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
             aliases[action] ?? "", key == .cross ? "x" : "",
         ]
-        if action == .modelLayer {
-            for picker in [PadAction.modelPicker, .effortPicker] {
-                if let binding = self.shortcut(picker, prefs) { values += [binding.text, binding.title] }
-            }
-        }
         if let shortcut = action.meetDevice?.shortcut { values += [shortcut.text, shortcut.title] }
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")

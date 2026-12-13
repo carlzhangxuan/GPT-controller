@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ControllerCore
 import SwiftUI
 
@@ -9,10 +10,17 @@ final class Service: ObservableObject {
             savePreferences(prefs)
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
+                if tab == 3 { tab = 0 }  // The Attack tab exists only in Meet, even with the window closed.
                 microphone.cancel()
+                resetMeetLink()
+                rebuttal.clear()
                 editing = nil
                 status = ""
                 loadShortcuts()
+            }
+            if !prefs.enabled {
+                rebuttal.stop()
+                resetMeetLink()
             }
             updateIcon()
         }
@@ -22,9 +30,19 @@ final class Service: ObservableObject {
     @Published var controller: String?
     @Published var keys: Set<PadKey> = []
     @Published var lastKey: PadKey?
-    @Published var status = ""
+    @Published var status = "" {
+        didSet { tabNoticeExpires = nil }
+    }
+    private var tabNoticeExpires: TimeInterval?
     @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
-    @Published var tab = 0
+    @Published var tab = 0 {
+        didSet { if tab != 3 { rebuttal.stop() } }
+    }
+    let rebuttal = RebuttalSession()
+    @Published private(set) var meetLink = MeetLink()
+    private var probing: Task<Void, Never>?
+    private weak var panel: NSWindow?
+    private var panelEvents = Set<AnyCancellable>()
     @Published var left = Stick()
     @Published var right = Stick()
     @Published var editing: PadAction?
@@ -98,8 +116,13 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                if next?.bundleIdentifier != ChromeMeet.bundle { self.releaseMeetDevices() }
-                if next?.processIdentifier != self.targetPID { self.cancelAction() }
+                let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+                    && self.panelVisible && self.prefs.application == .googleMeet
+                if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
+                if next?.processIdentifier != self.targetPID && !(panelActive && self.pendingJoin != nil) {
+                    self.cancelAction()
+                }
+                if panelActive || next?.bundleIdentifier == ChromeMeet.bundle { self.refreshMeet() }
                 if let composer = self.composer, let next, next.processIdentifier != composer.pid,
                     !composer.app.isActive
                 {
@@ -109,7 +132,7 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                    self?.microphone.cancel()
+                    self?.suspendPanel()
                     self?.resetInput()
                 })
         }
@@ -123,7 +146,15 @@ final class Service: ObservableObject {
         hub.onButton = { [weak self] key, value in self?.button(key, value) }
         hub.onStick = { [weak self] isLeft, stick in
             guard let self else { return }
-            if isLeft { self.pointer.left = stick } else { self.pointer.right = stick }
+            if isLeft {
+                self.pointer.left = stick
+                if self.prefs.enabled, self.editing == nil, self.phase == .idle,
+                    self.prefs.application == .chatGPT {
+                    self.models?.moveStick(stick)
+                }
+            } else {
+                self.pointer.right = stick
+            }
             guard NSApp.isActive, self.tab == 0 else { return }
             let previous = isLeft ? self.left : self.right
             let centered = hypot(stick.x, stick.y) < 0.08
@@ -198,8 +229,17 @@ final class Service: ObservableObject {
         right = Stick()
         summon?.cancel()
     }
-    func stop() {
+    func suspendPanel() {
         microphone.cancel()
+        rebuttal.stop()
+        if prefs.application == .googleMeet {
+            releaseMeetDevices()
+            cancelAction()
+            resetMeetLink()
+        }
+    }
+    func stop() {
+        suspendPanel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
@@ -285,6 +325,13 @@ final class Service: ObservableObject {
         guard hasControlAccess() else { return }
         if action == .modelLayer {
             if models == nil { models = modelWindow() }
+            if keys.count == 1 {
+                if let models {
+                    models.pressModifier(stick: pointer.left)
+                } else {
+                    status = "Focus the main ChatGPT window for model controls."
+                }
+            }
             return
         }
         if action == .pointer {
@@ -337,6 +384,7 @@ final class Service: ObservableObject {
             pointer.stop()
             pointerKey = nil
             if models?.valid != true { endModels() }
+            if activePID == nil { status = "Focus ChatGPT before pressing the model button." }
             return false
         }
         if held && (action == .pointer || action == .click) { return true }
@@ -349,7 +397,7 @@ final class Service: ObservableObject {
                 status = "Focus ChatGPT before holding the model button."
                 return true
             }
-            models.navigate(direction, modifier: held)
+            models.navigate(direction)
             return true
         }
         if (held || selecting) && (action == .send || action == .cancel) {
@@ -621,10 +669,85 @@ final class Service: ObservableObject {
         }
         return stroke.post(to: pid)
     }
+    private var panelVisible: Bool {
+        guard let panel else { return false }
+        return panel.isVisible && !panel.isMiniaturized && !NSApp.isHidden
+    }
+
+    func observePanel(_ window: NSWindow) {
+        panel = window
+        let center = NotificationCenter.default
+        center.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in
+                self?.suspendPanel()
+                self?.rebuttal.clear()
+            }.store(in: &panelEvents)
+        center.publisher(for: NSWindow.willMiniaturizeNotification, object: window)
+            .merge(with: center.publisher(for: NSApplication.didHideNotification))
+            .sink { [weak self] _ in self?.suspendPanel() }.store(in: &panelEvents)
+        center.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
+            .sink { [weak self] _ in self?.refreshMeet() }.store(in: &panelEvents)
+    }
+
+    private func resetMeetLink() {
+        probing?.cancel()
+        probing = nil
+        if tabNoticeExpires != nil { status = "" }
+        if meetLink != MeetLink() { meetLink = MeetLink() }
+    }
+
+    // The panel reads readiness, never speech, before the user requests Start.
+    // Poll away from the main thread so a slow Chrome tree cannot block release.
+    func refreshMeet() {
+        guard prefs.application == .googleMeet, prefs.enabled, panelVisible, probing == nil,
+            tab == 0 || tab == 3 else { return }
+        probing = Task { @MainActor [weak self] in
+            let result: Result<MeetReadiness, Error>
+            do { result = .success(try await MeetCaptionReader.probe()) }
+            catch { result = .failure(error) }
+            guard !Task.isCancelled, let self else { return }
+            self.probing = nil
+            guard self.panelVisible else { return }
+            self.applyMeetProbe(result)
+        }
+    }
+
+    func applyMeetProbe(_ result: Result<MeetReadiness, Error>) {
+        guard prefs.application == .googleMeet, prefs.enabled else { return }
+        var next = meetLink
+        switch result {
+        case .success(let value): next.received(value)
+        case .failure(let error): next.lost(error.localizedDescription)
+        }
+        // A manual tab check is a snapshot. Don't let it contradict a
+        // recovered link, or erase a later warning about an open device.
+        if let expiry = tabNoticeExpires, next != meetLink || now >= expiry { status = "" }
+        guard next != meetLink else { return }
+        meetLink = next
+        if next.changed {
+            cancelAction()
+            releaseMeetDevices()
+        }
+    }
+
+    func useMeetTab(_ candidate: MeetTabIdentity) {
+        guard !rebuttal.active, meetLink.useSelected(candidate) else { return }
+        cancelAction()
+        releaseMeetDevices()
+        showTabNotice("Selected " + candidate.code)
+        refreshMeet()
+    }
+
+    func showTabNotice(_ message: String) {
+        status = message
+        tabNoticeExpires = now + 6
+    }
+
     func checkMeetTab() {
         guard prefs.application == .googleMeet, hasControlAccess() else { return }
-        do { status = try ChromeMeet.checkTab() }
-        catch { status = error.localizedDescription }
+        refreshMeet()
+        do { showTabNotice(try ChromeMeet.checkTab(expected: meetLink.bound)) }
+        catch { showTabNotice(error.localizedDescription) }
     }
 
     private func meetButton(_ key: PadKey, _ action: PadAction) {
@@ -633,9 +756,18 @@ final class Service: ObservableObject {
         cancelAction()
         guard action.isMeet, hasControlAccess() else { return }
         let meet: ChromeMeet
-        do { meet = try ChromeMeet.current() }
+        if meetLink.changed {
+            report("Meet tab changed. Choose Use tab in Sense control.", tabNotice: true)
+            return
+        }
+        if NSApp?.isActive == true && meetLink.bound == nil {
+            refreshMeet()
+            report("Select a meeting in Chrome and check the linked tab.", tabNotice: true)
+            return
+        }
+        do { meet = try ChromeMeet.current(expected: meetLink.bound) }
         catch {
-            report(error.localizedDescription)
+            report(error.localizedDescription, tabNotice: true)
             return
         }
         if let reason = meet.unavailable(action) {
@@ -680,6 +812,10 @@ final class Service: ObservableObject {
             editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
         else { return }
         let token = actionID
+        guard !meetLink.changed, result.context.identity.matches(meetLink.bound) else {
+            report("Meet tab changed. Join canceled.")
+            return
+        }
         let room: ChromeMeet
         do { room = try result.context.preparedJoin() }
         catch {
@@ -839,8 +975,9 @@ final class Service: ObservableObject {
         composer = nil
         phase = .idle
     }
-    private func report(_ message: String) {
-        status = message
+    private func report(_ message: String, tabNotice: Bool = false) {
+        if tabNotice { showTabNotice(message) }
+        else { status = message }
         if !NSApp.isActive { hud.show(message) }
     }
 }

@@ -6,7 +6,7 @@ Use a DualSense with ChatGPT or Google Meet in Chrome on macOS. Choose **Overvie
 
 ## Build and run
 
-You need macOS 14 or later, Xcode 15 or later with its command-line tools, and either the ChatGPT desktop app or Google Chrome. The Swift package uses Apple frameworks and has no external dependencies.
+You need macOS 14 or later, Xcode 15 or later with its command-line tools, and either the ChatGPT desktop app or Google Chrome. The Swift package uses Apple frameworks. GPT reply generation additionally requires a signed-in Codex CLI.
 
 ```sh
 git clone https://github.com/carlzhangxuan/GPT-controller.git
@@ -20,18 +20,20 @@ The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own
 
 ## First use
 
-Direct builds include **Check for Updates…** in the menu bar. The local build above stays offline. See [Install, update and prepare a signed DMG](DISTRIBUTION.md) for the distribution workflow and an offline rehearsal.
+Direct builds include **Check for Updates…** in the menu bar. The local build above skips online update checks. See [Install, update and prepare a signed DMG](DISTRIBUTION.md) for the distribution workflow and an offline rehearsal.
 
 1. Connect your controller using a USB data cable. For Bluetooth, unplug it and turn it off, then hold **Create + PS** until the lights flash. Select **DualSense Wireless Controller** in System Settings → Bluetooth. [Apple’s pairing guide](https://support.apple.com/en-us/111100) shows the buttons.
 2. In Sense control → **Overview**, confirm that the controller is connected and enable **Accessibility** using **Open Settings**. Controller presses only update the status line if access is missing. They never open a permission prompt. This lets the app operate controls in the selected application.
 3. Pick **ChatGPT** or **Google Meet** in **Overview → Application**. Existing installations start on ChatGPT with their previous assignments. The button beside the picker opens options for the active application. **Settings** covers all profiles, including the controller switch, Bluetooth, thumbsticks, Mac input and Accessibility.
 4. Go to **Mapping** to assign actions or search for a button. **Restore defaults** removes only the selected profile’s local overrides. The menu named after the application handles JSON import and export. Release held buttons before using a new profile.
 
-Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls.
+**Quick switch** — Click the controller icon in the macOS menu bar and choose **ChatGPT** or **Google Meet** under **Profile**. A checkmark shows the current profile. This works with the window closed and keeps the current app in front. Use the separate **Open** command to launch the selected app. The menu and **Overview → Application** share the same selection, even while controls are paused.
+
+Closing the window leaves Sense control running. Use the menu bar to reopen, pause or quit. Before gaming, pause controls.
 
 ## Google Meet in Chrome
 
-Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep its tab in front for controller actions. **Open Google Meet** opens the Meet home page. Chrome handles site permissions.
+Choose **Google Meet**. Open the meeting link in regular Google Chrome and select that tab. You can now keep either Chrome or the Sense control panel in front. **Open Google Meet** opens the Meet home page. Chrome handles site permissions.
 
 | Button | Before joining | During a call |
 | --- | --- | --- |
@@ -44,9 +46,11 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep 
 
 **Temporary controls** leave an already-on device alone. If the device starts off, holding the trigger turns it on. Releasing the trigger turns it back off. The two holds work independently. Release both before joining. Square is unassigned by default. Existing custom bindings and imported profiles keep their assignments.
 
-Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. Leaving Chrome, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
+Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. When Sense control has focus, it presses only the verified Meet control through Accessibility without activating Chrome or sending a keyboard shortcut. Switching to a different app, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
 
-**Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage, Join availability and device states. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
+**Overview** and **Rebuttal** identify the selected Chrome meeting by code and periodically check the call and caption controls while the panel is open. This check does not read caption text. The footer shows which app has control focus. **Check tab** reports the stage, Join availability and device states. Close permission dialogs in Chrome yourself.
+
+If the selected Chrome window, document or room changes, return to the original tab or choose **Use tab** in Sense control to confirm the new meeting. Capture cannot follow into a different room. Closing or hiding the panel releases its binding. With the panel closed, controls work only in the foreground Chrome meeting. Release temporary holds before changing tabs. If Chrome removes the original device control, verify mute and camera state manually.
 
 **Joining from preview** works with English and Chinese button labels, including **Join now** (立即加入) and **Ask to join** (申请加入). Hold × for one second. If Chrome initially exposes the devices but no Join button, Sense control checks the same preview again at the end of the hold. A change of room or mic or camera state cancels the request.
 
@@ -60,13 +64,36 @@ The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to 
 
 ![Google Meet mappings](Assets/MeetMapping.png)
 
-### Attack tab · Silent preview
+### Rebuttal
 
-Choose **Overview → Application → Google Meet**, then select **Attack**. Try **Gentle**, **Firm**, **Furious** or **Unhinged** to change the sample voice reply. **Meeting language** changes both sides of the exchange. **Replay** shows the example attack first, then animates the response.
+Choose **Overview → Application → Google Meet → Rebuttal**. With everyone’s consent, select a source and click **Start**. Only one source runs at a time.
 
-All dialogue is prewritten. This preview works offline and never listens to a meeting, plays audio, sends a response or changes your controller mapping.
+- **Meet captions** is the default. Join in Chrome, [turn on live captions](https://support.google.com/meet/answer/15077804) and choose the spoken language in Meet. Leave the meeting tab selected in Chrome. Sense control uses Accessibility to read visible speaker names and text from the caption region. It recognizes English and Chinese interface labels. It does not turn on the microphone or change your Meet settings.
+- **Mac input** transcribes the default Mac input in English or Mandarin Chinese. The first use requests Speech Recognition and Microphone access. Choose the device in macOS Sound settings before starting. This source can hear you **even when you’re muted in Meet**. It does not capture the remote audio stream or identify individual speakers. It requires [on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition) for the chosen language. If unavailable, try Meet captions.
 
-![Four comeback levels and a simulated Google Meet exchange](Assets/MeetAttack.png)
+**Start** for Meet captions becomes available when the selected tab is an active call with captions enabled. Look for **In call**, **Captions on** and **Ready to start**. Sense control recognizes the **Captions and translations** toggle in the English and Chinese call toolbar. It checks the switch state or a visible captions panel before enabling Start.
+
+If you see **Call unverified**, reveal the toolbar with the Leave button. If the call is recognized but CC cannot be verified, show the captions panel in Meet. For multiple pages, close Chrome's split view or side panel. Use the refresh button to check again. **Waiting for captions** means capture has started and is waiting for visible speech. **Reading captions** indicates recognized rows.
+
+Each line shows the speaker and the time Sense control first saw that sentence. Live corrections can change the text. **Click** a line or **Shift-click** another line to select a range. Adjust **Previous lines** from 0 to 10 to include earlier context (default 2). **Copy** places only that excerpt, including names and times, on the system clipboard. **Follow live** returns to the newest text.
+
+**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, pausing controls, or putting the Mac to sleep also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
+
+If **Waiting for captions** persists, check that captions are visible in the selected Chrome call and that Sense control has Accessibility access. The reader ignores chat and unrelated text. It can miss lines if Chrome hides the speaker or Meet changes the caption layout. Changing the selected Chrome document or window ends the Meet session.
+
+### GPT reply preview
+
+Install [Codex CLI](https://developers.openai.com/codex/cli/) and run `codex login` with ChatGPT. Sense control looks for the CLI in the standard Homebrew locations, `~/.local/bin` and the Codex app. Check `codex login status` if prompted. No separate API key is needed. Tested with Codex CLI 0.160.1.
+
+1. Select the sentence or range you want to respond to. Review the highlighted passage and **Previous lines** under **Excerpt**.
+2. Choose **Wording** and a GPT model. **GPT · Default** uses the CLI default without personal project configuration. [Other model choices](https://developers.openai.com/codex/models/) depend on your account.
+3. Click **Generate** for a short reply in the language of the selected text. **Copy** next to the reply copies the draft. Changing the selected text, wording, previous lines or model clears the old result. Click **Generate** again when ready.
+
+**Generate** and **Regenerate** send the selected words, preceding context and wording instructions to OpenAI via [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode). This uses your account’s limits. Sense control omits speaker labels, timestamps and meeting metadata. Names and personal information spoken in the excerpt are still part of its text. Obtain consent and review the excerpt before sending. The CLI runs a fresh, ephemeral read-only session with the prompt on standard input. Cancel stops the local request but cannot retract text already submitted.
+
+**Voice** settings remain a separate preview. They do not change the draft. Nothing is posted, spoken or played back into the meeting.
+
+![Rebuttal with sample speaker turns and two lines of context](Assets/Rebuttal.png)
 
 ## ChatGPT dictation
 
@@ -121,19 +148,21 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone leaves the menu closed and the pointer still. Hold **L3** (press the left stick) for pointer controls.
+With ChatGPT in front, press **L2** to open the effort panel. Use the **left stick** or **← →** to adjust effort. Each sideways push changes one step. Center the stick to rearm it. Press **↑** once to open **Select model**. Release L2 and use the D-pad to navigate the list, then press **×** to choose or **○** to exit. Stick input stops at the model list. L2 never activates the pointer. Hold **L3** for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
 | ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
-| L2 + ↑ or ↓ | Open the model list and move up or down |
-| L2 + ← or → | Open the effort controls and adjust left or right |
+| Press L2 | Show the effort panel immediately |
+| Left stick or D-pad ← → in the effort panel | Adjust reasoning effort |
+| First ↑ in the effort panel | Open Select model without moving the selection |
+| D-pad in Select model | Navigate with or without L2 |
 | × during selection | Activate the focused menu choice when it can be verified |
 | ○ during selection | Exit selection and dismiss the recognized menu |
 
 Confirm a model before switching to effort. Some controls apply immediately. Check the result in ChatGPT. If a menu is closed manually, use **○** to leave selection mode. During selection, **×** cannot send the draft. Changing profiles or leaving the ChatGPT window cancels queued directions.
 
-In **Mapping**, search for **effort**. **Model controls → Shortcuts** lets you edit both shortcuts. The built-in profile first opens **Select effort** (⌃⇧M) and looks for **Select model**. If that list is unavailable, it tries **Open recent models** (⌃⌘M). Recent entries can include a saved effort and speed. A custom model shortcut takes precedence. Supported controls and effort levels depend on the ChatGPT build and selected model.
+**Model controls** uses the configurable **Open effort** shortcut, then targets the model switch inside the popover for the first ↑. It never switches to recent models automatically. **Open models** remains a separately assignable shortcut for recent models.
 
 Imported profiles and custom L2 bindings keep their existing assignments. To opt in, assign **Model controls** to L2 or another button. Select **Hold for pointer** to keep pointer control alone. The model controls are scoped to the primary ChatGPT desktop app. They never bring it to the foreground or run in Google Meet.
 
@@ -148,8 +177,8 @@ Imported profiles and custom L2 bindings keep their existing assignments. To opt
 | △ | New line | Shift + Return |
 | L1 | Undo | ⌘Z |
 | D-pad | Navigate in ChatGPT | Arrow keys |
-| L2 + ↑ / ↓ | Choose model | Select model or recent models |
-| L2 + ← / → | Adjust reasoning effort | Effort controls |
+| Press L2 | Open effort | ⌃⇧M |
+| ↑ in effort | Choose a model | Activate the model switch |
 | L3 + left stick | Move the pointer | Mouse movement |
 | L3 + right stick | Scroll vertically | Scroll wheel |
 | L3 + R1 | Click inside ChatGPT | Left mouse button |
@@ -190,7 +219,7 @@ The **toggle** mode taps the mapped shortcut on press and release. **hold** send
 
 ## Privacy and operation
 
-ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. Only **Test mic** opens an audio input in Sense control. It measures levels on your Mac without saving, playing back, transcribing or transmitting the audio. The test never sends a message. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
+ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. **Test mic** measures input levels for five seconds without saving, playing back, transcribing or transmitting audio. **Rebuttal → Mac input** uses the microphone for on-device transcription only after you click Start. **Meet captions** reads the text provided by Meet. See [Rebuttal](#rebuttal) for how text is handled. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
 Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
 
@@ -204,4 +233,4 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 - [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Question.swift](Sources/SenseControl/Question.swift) associates answer fields with question controls. [Steer.swift](Sources/SenseControl/Steer.swift) handles button activation and queue checks. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
 - [Microphone.swift](Sources/SenseControl/Microphone.swift) observes the default Core Audio input and runs an optional, device-specific level check. [MicrophonePanel.swift](Sources/SenseControl/MicrophonePanel.swift) displays its results.
 
-Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests cover profile isolation, migration and simulated Meet controls. They never open a microphone, send a message or join a meeting. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests cover profile isolation, migration and simulated Meet controls, focus changes, captions, speech input, excerpt selection and a stubbed Codex CLI. They never open a microphone, send a message or join a meeting. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.

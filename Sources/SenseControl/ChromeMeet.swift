@@ -1,13 +1,15 @@
 import AppKit
 import Carbon.HIToolbox
 
-// Read only the active Chrome window. Do not use a global shortcut, the
-// address field, a simulated Return, a guessed click position or injected JS.
+// Use only the selected Chrome tab. When the Sense control panel owns
+// keyboard focus, use targeted AX actions without activating the browser.
 struct ChromeMeet: MeetMediaTarget {
     static let bundle = "com.google.Chrome"
+    static let panelIdentifier = NSUserInterfaceItemIdentifier("SenseControl.MainPanel")
     typealias Page = MeetRoom<AXUIElement>
-    let pid: pid_t
-    private let window: AXUIElement
+    let identity: MeetTabIdentity
+    var pid: pid_t { identity.pid }
+    private let origin: MeetControlFocus
     private let app: NSRunningApplication
     private let root: AXUIElement
     private let page: Page
@@ -22,9 +24,12 @@ struct ChromeMeet: MeetMediaTarget {
     }
 
     enum Failure: String, LocalizedError {
-        case foreground = "Bring the Meet tab to the front in Google Chrome."
-        case window = "No Chrome window found. Open your meeting in Chrome."
-        case document = "Select one Meet tab in Chrome and close any side panel."
+        case foreground = "Bring Chrome or the Sense control panel to the front."
+        case window = "Select a visible Chrome window with your Meet tab."
+        case changed = "The selected Meet tab changed. Check the window and meeting."
+        case accessibility = "Allow Accessibility for Sense control."
+        case noPage = "Bring the Meet tab to the front in a regular Chrome window."
+        case document = "Multiple pages visible. Close side panels or split views in Chrome."
         case address = "Open a meet.google.com meeting link in the selected tab."
         case blocked = "Dismiss the Chrome or Meet dialog first."
         case busy = "Meet is still loading. Try again."
@@ -33,31 +38,64 @@ struct ChromeMeet: MeetMediaTarget {
         var errorDescription: String? { rawValue }
     }
 
-    private static func application(_ app: NSRunningApplication) -> AXUIElement {
+    static func application(_ app: NSRunningApplication) -> AXUIElement {
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.12)
         AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         return root
     }
 
-    // Explicit Overview diagnostic. Chrome can be behind the panel. Return
-    // only a summary, never an actionable reference to a background window.
-    static func checkTab() throws -> String {
-        guard let chrome = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first
-        else { throw Failure.window }
-        let root = application(chrome)
-        guard let window = AXRead.element(root, kAXFocusedWindowAttribute)
-            ?? AXRead.element(root, kAXMainWindowAttribute) else { throw Failure.window }
-        return try scan(window).summary
+    static func selectedWindow(_ root: AXUIElement) throws -> AXUIElement {
+        try selectedWindow(focused: AXRead.element(root, kAXFocusedWindowAttribute),
+            main: AXRead.element(root, kAXMainWindowAttribute)) {
+            AXRead.read($0, kAXMinimizedAttribute) as? Bool == true
+        }
     }
 
-    static func current() throws -> Self {
-        guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == bundle, app.isActive
-        else { throw Failure.foreground }
+    // Never search other windows for a Meet tab. Main is a fallback only
+    // when Chrome does not expose a focused window while inactive.
+    static func selectedWindow<Node>(focused: Node?, main: @autoclosure () -> Node?,
+        minimized: (Node) -> Bool) throws -> Node {
+        guard let window = focused ?? main(), !minimized(window) else { throw Failure.window }
+        return window
+    }
+
+    private static func focus(_ app: NSRunningApplication) -> MeetControlFocus {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let sense = ProcessInfo.processInfo.processIdentifier
+        let visible = front == sense && Thread.isMainThread && MainActor.assumeIsolated {
+            guard let application = NSApp, application.isActive, application.modalWindow == nil,
+                let panel = application.keyWindow, panel.identifier == panelIdentifier,
+                panel.isVisible, !panel.isMiniaturized, panel.attachedSheet == nil
+            else { return false }
+            return true
+        }
+        return MeetControlFocus(frontmost: front, chrome: app.processIdentifier,
+            chromeActive: app.isActive, sense: sense, panelVisible: visible)
+    }
+
+    // Read-only diagnostics can also be requested from a background task.
+    static func checkTab(expected: MeetTabIdentity? = nil) throws -> String {
+        try inspect(expected: expected, diagnostics: true).page.summary
+    }
+
+    static func current(expected: MeetTabIdentity? = nil) throws -> Self {
+        try inspect(expected: expected, diagnostics: false)
+    }
+
+    private static func inspect(expected: MeetTabIdentity?, diagnostics: Bool) throws -> Self {
+        guard AXIsProcessTrusted() else { throw Failure.accessibility }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+        guard apps.count == 1, let app = apps.first, !app.isTerminated else { throw Failure.window }
+        let origin = focus(app)
+        guard diagnostics || origin != .other else { throw Failure.foreground }
         let root = application(app)
-        guard let window = AXRead.element(root, kAXFocusedWindowAttribute) else { throw Failure.window }
-        let page = try scan(window)
-        return Self(pid: app.processIdentifier, window: window, app: app, root: root, page: page)
+        let tab = try selection(root, pid: app.processIdentifier, expected: expected)
+        let page = try scan(tab)
+        let result = Self(identity: tab, origin: origin, app: app, root: root, page: page)
+        guard result.selected else { throw Failure.changed }
+        guard diagnostics || focus(app) != .other else { throw Failure.foreground }
+        return result
     }
 
     func unavailable(_ action: PadAction) -> String? {
@@ -70,11 +108,10 @@ struct ChromeMeet: MeetMediaTarget {
     // snapshot is checked once more by perform before any activation.
     func preparedJoin() throws -> Self {
         guard page.missingJoin else { return self }
-        guard foreground, !app.isTerminated else { throw Failure.foreground }
-        let fresh = try Self.current()
-        guard pid == fresh.pid, window == fresh.window, page.canRefreshMissingJoin(from: fresh.page)
-        else { throw Failure.previewChanged }
-        return fresh
+        guard selected, Self.focus(app) != .other else { throw Failure.changed }
+        let fresh = try Self.scan(identity)
+        guard page.canRefreshMissingJoin(from: fresh), selected else { throw Failure.previewChanged }
+        return Self(identity: identity, origin: origin, app: app, root: root, page: fresh)
     }
 
     private func control(_ device: MeetDevice, in room: Page) -> Page.Button? {
@@ -101,72 +138,81 @@ struct ChromeMeet: MeetMediaTarget {
                 if ["AXTextField", "AXTextArea", "AXComboBox", "AXDialog", "AXSheet", "AXWebArea"].contains(role)
                     || AXRead.read(node, "AXEditable") as? Bool == true { return false }
             }
-            guard let parent = AXRead.element(node, kAXParentAttribute), parent != window else { break }
+            guard let parent = AXRead.element(node, kAXParentAttribute), parent != identity.window else { break }
             node = parent
         }
         return false
     }
 
-    private var foreground: Bool {
-        app.isActive && AXRead.element(root, kAXFocusedWindowAttribute) == window
+    private var selected: Bool {
+        guard !app.isTerminated, AXIsProcessTrusted() else { return false }
+        return (try? Self.selection(root, pid: pid, expected: identity)) != nil
     }
 
-    private func mediaButton(_ device: MeetDevice) -> Page.Button? {
-        guard !app.isTerminated, AXIsProcessTrusted(), Self.address(page.document) == page.url else { return nil }
-        if let current = try? Self.scan(window), page.document == current.document,
-            page.url == current.url, page.stage == current.stage {
-            return control(device, in: current)
-        }
-        // If the original tab lost focus, only the exact original control is
-        // eligible for cleanup. Never send a shortcut to a different tab.
-        guard let old = control(device, in: page), belongsToPage(old.node, checkingFocus: false),
+    private func route(_ button: Page.Button, keyboardSafe: Bool = false, restoring: Bool = false)
+        -> MeetControlFocus.Route?
+    {
+        guard belongsToPage(button.node, checkingFocus: false), selected,
+            let live = Self.button(button.node), live.enabled, live.kind == button.kind,
+            Self.address(identity.document) == identity.url else { return nil }
+        return Self.focus(app).route(from: origin, keyboardSafe: keyboardSafe, restoring: restoring)
+    }
+
+    // A trigger release can arrive after a tab switch. In that case only
+    // the exact original, still attached, now-on control can be pressed off.
+    // Never look up a replacement or send a keystroke for this cleanup.
+    private func originalControl(_ device: MeetDevice) -> Page.Button? {
+        guard !app.isTerminated, AXIsProcessTrusted(), initialState(device) == false,
+            let old = control(device, in: page), belongsToPage(old.node, checkingFocus: false),
             let button = Self.button(old.node), button.enabled,
-            device == .mic ? button.kind.isMic : button.kind.isCamera
-        else { return nil }
+            device == .mic ? button.kind.isMic : button.kind.isCamera,
+            Self.address(identity.document) == identity.url else { return nil }
         return button
     }
 
     func readState(_ device: MeetDevice) -> Bool? {
-        mediaButton(device).map(isOn)
+        if selected, let current = try? Self.scan(identity), current.stage == page.stage, selected {
+            return control(device, in: current).map(isOn)
+        }
+        return originalControl(device).map(isOn)
     }
 
     func setDevice(_ device: MeetDevice, on: Bool, restoring: Bool) -> Bool {
-        let button: Page.Button
         if restoring {
-            guard !on, initialState(device) == false, let original = mediaButton(device) else { return false }
-            button = original
-        } else {
-            guard foreground, let current = try? Self.scan(window),
-                page.stillTargets(current, action: device.action), let verified = control(device, in: current)
-            else { return false }
-            button = verified
+            guard !on, initialState(device) == false else { return false }
+            if !selected, let button = originalControl(device), isOn(button) {
+                return AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
+            }
         }
-        let focused = AXRead.element(root, kAXFocusedUIElementAttribute)
-        let useShortcut = foreground && focused.map { belongsToPage($0, checkingFocus: true) } == true
-            && belongsToPage(button.node, checkingFocus: false)
-        guard isOn(button) != on, Self.button(button.node) == button,
-            Self.address(page.document) == page.url, restoring || foreground else { return false }
-        if useShortcut, foreground, AXRead.element(root, kAXFocusedUIElementAttribute) == focused {
+        guard selected, let current = try? Self.scan(identity), page.stage == current.stage,
+            restoring || page.stillTargets(current, action: device.action),
+            let button = control(device, in: current), isOn(button) != on else { return false }
+        let focused = origin == .chrome && Self.focus(app) == .chrome
+            ? AXRead.element(root, kAXFocusedUIElementAttribute) : nil
+        let safe = focused.map { belongsToPage($0, checkingFocus: true) } == true
+        guard let delivery = route(button, keyboardSafe: safe, restoring: restoring) else { return false }
+        if delivery == .shortcut {
+            guard AXRead.element(root, kAXFocusedUIElementAttribute) == focused else { return false }
             return device.shortcut.stroke.post(to: pid)
         }
-        // Only a targeted press is safe when the page does not own keyboard focus.
         return AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
     }
 
     func perform(_ action: PadAction, onJoin: () -> Void = {}) -> String {
         guard action == .meetCheck || action == .meetJoin else { return "No Meet action." }
         if case .blocked(let reason) = page.plan(action) { return reason }
-        guard foreground, !app.isTerminated else { return Failure.foreground.rawValue }
+        guard selected, Self.focus(app) != .other else { return Failure.changed.rawValue }
         let current: Page
-        do { current = try Self.scan(window) }
+        do { current = try Self.scan(identity) }
         catch { return error.localizedDescription }
-        guard page.stillTargets(current, action: action), foreground, Self.address(current.document) == page.url
+        guard page.stillTargets(current, action: action)
         else { return "Meet tab or controls changed. Nothing pressed." }
 
         switch current.plan(action) {
         case .blocked(let reason): return reason
         case .showMeter(let mic):
-            guard AXUIElementSetAttributeValue(mic.node, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+            guard route(mic, keyboardSafe: true) == .shortcut,
+                AXUIElementSetAttributeValue(mic.node, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
             else { return "Check the microphone meter in Meet." }
             return "Speak and watch the microphone bars in Meet."
         case .press(let button):
@@ -176,7 +222,7 @@ struct ChromeMeet: MeetMediaTarget {
                 onJoin()
                 return button.kind == .request ? "Asked to join. Check Meet for admission." : "Joining Google Meet…"
             }
-            guard Self.button(button.node) == button, foreground,
+            guard route(button) == .press,
                 AXUIElementPerformAction(button.node, kAXPressAction as CFString) == .success
             else { return "Meet control unavailable. Check Chrome." }
             return "Check the selected microphone in Meet’s audio controls."
@@ -185,14 +231,16 @@ struct ChromeMeet: MeetMediaTarget {
 
     private func activateJoin(_ button: Page.Button) -> Bool {
         let node = button.node
-        guard button.kind.isJoin, foreground, belongsToPage(node, checkingFocus: false) else { return false }
-        // Activate a native button with Space only when Chrome confirms that
-        // this exact button owns keyboard focus. Otherwise press it via AX.
+        guard button.kind.isJoin, let delivery = route(button, keyboardSafe: true) else { return false }
+        if delivery == .press {
+            return AXUIElementPerformAction(node, kAXPressAction as CFString) == .success
+        }
+        // Never move keyboard focus in a background window.
         let focused = AXRead.read(node, kAXRoleAttribute) as? String == kAXButtonRole
+            && Self.focus(app) == .chrome
             && AXUIElementSetAttributeValue(node, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
-        guard let latest = Self.button(node), latest.enabled, latest.kind == button.kind,
-            Self.address(page.document) == page.url, foreground else { return false }
-        if focused, AXRead.element(root, kAXFocusedUIElementAttribute) == node {
+        guard let final = route(button, keyboardSafe: focused) else { return false }
+        if final == .shortcut, AXRead.element(root, kAXFocusedUIElementAttribute) == node {
             return KeyStroke(kVK_Space).post(to: pid)
         }
         return AXUIElementPerformAction(node, kAXPressAction as CFString) == .success
@@ -201,12 +249,12 @@ struct ChromeMeet: MeetMediaTarget {
     // Sending the action is not proof of admission. Never repeat it
     // if admission is slow or the host has to approve the request.
     func joinFeedback() -> String? {
-        guard foreground, !app.isTerminated, AXIsProcessTrusted() else { return nil }
-        let after = try? Self.scan(window)
-        return foreground ? page.joinFeedback(after) : nil
+        guard selected, Self.focus(app) != .other else { return nil }
+        let after = try? Self.scan(identity)
+        return selected && Self.focus(app) != .other ? page.joinFeedback(after) : nil
     }
 
-    private static func address(_ node: AXUIElement) -> URL? {
+    static func address(_ node: AXUIElement) -> URL? {
         let value = AXRead.read(node, kAXURLAttribute)
         if let url = value as? URL { return url }
         return (value as? String).flatMap(URL.init(string:))
@@ -248,13 +296,50 @@ struct ChromeMeet: MeetMediaTarget {
         return parts.joined(separator: " ")
     }
 
-    private static func scan(_ window: AXUIElement) throws -> Page {
+    private static func selection(_ root: AXUIElement, pid: pid_t, expected: MeetTabIdentity?) throws
+        -> MeetTabIdentity
+    {
+        let window = try selectedWindow(root)
+        if let expected, expected.pid != pid || expected.window != window { throw Failure.changed }
+        var documents = [AXUIElement]()
+        try walk(window, inPage: false) { documents.append($0) }
+        guard let document = documents.first else { throw Failure.noPage }
+        guard documents.count == 1 else { throw Failure.document }
+        guard let url = address(document), Page.isRoom(url) else { throw Failure.address }
+        let selected = MeetTabIdentity(pid: pid, window: window, document: document, url: url)
+        guard selected.matches(expected), try selectedWindow(root) == window else { throw Failure.changed }
+        return selected
+    }
+
+    private static func scan(_ tab: MeetTabIdentity) throws -> Page {
+        var buttons = [Page.Button]()
+        try walk(tab.document, inPage: true) { node in
+            if let item = button(node) { buttons.append(item) }
+        }
+        guard address(tab.document) == tab.url else { throw Failure.changed }
+        guard let page = Page(document: tab.document, url: tab.url, buttons: buttons) else { throw Failure.controls }
+        return page
+    }
+
+    // Caption history can contain thousands of nodes. Neither speech nor
+    // chat should contribute a device, admission or call-status control.
+    static func skipsRegion(role: String?, subrole: String?, labels: () -> [String]) -> Bool {
+        if subrole == "AXApplicationLog" || subrole == "AXLandmarkComplementary" { return true }
+        guard role == "AXRegion" || subrole == "AXLandmarkRegion" || subrole == "AXDocumentRegion"
+        else { return false }
+        typealias Captions = MeetCaptionSource<AXUIElement>
+        return labels().map(Captions.normalized).contains {
+            Captions.panelLabels.contains($0) || ["in-call messages", "meeting chat", "会议聊天", "會議聊天"].contains($0)
+        }
+    }
+
+    // A selection check only walks the browser shell. Never search another
+    // tab's controls just to discover that the document changed.
+    private static func walk(_ root: AXUIElement, inPage: Bool, found: (AXUIElement) -> Void) throws {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.45
         var visited = Set<AXUIElement>()
-        var documents = [AXUIElement]()
-        var buttons = [Page.Button]()
         var failure: Failure?
-        func walk(_ node: AXUIElement, inPage: Bool, depth: Int) {
+        func visit(_ node: AXUIElement, depth: Int) {
             guard failure == nil, visited.insert(node).inserted else { return }
             guard depth < 48, visited.count <= 900, ProcessInfo.processInfo.systemUptime < deadline
             else {
@@ -264,7 +349,7 @@ struct ChromeMeet: MeetMediaTarget {
             let role = AXRead.read(node, kAXRoleAttribute) as? String
             if role == "AXWebArea" {
                 guard !inPage else { return }  // Ignore embedded frames.
-                documents.append(node)
+                found(node)
                 return
             }
             if role == kAXSheetRole || role == "AXDialog" || role == "AXAlert" {
@@ -274,36 +359,37 @@ struct ChromeMeet: MeetMediaTarget {
             if role == kAXButtonRole || role == "AXMenuButton" || role == kAXPopUpButtonRole
                 || role == kAXCheckBoxRole || role == "AXSwitch"
             {
-                if inPage, let item = button(node) { buttons.append(item) }
+                if inPage { found(node) }
                 return
             }
-            if role == kAXToolbarRole || role == kAXTabGroupRole || role == kAXStaticTextRole
+            if (!inPage && role == kAXToolbarRole) || role == kAXTabGroupRole || role == kAXStaticTextRole
                 || role == kAXImageRole || role == kAXTextAreaRole || role == kAXTextFieldRole
                 || role == "AXLink"
             {
                 return
             }
-            if inPage, let subrole = AXRead.read(node, kAXSubroleAttribute) as? String,
-                ["AXDialog", "AXAlertDialog"].contains(subrole)
-            {
-                failure = .blocked
-                return
+            if inPage {
+                let subrole = AXRead.read(node, kAXSubroleAttribute) as? String
+                if ["AXDialog", "AXAlertDialog", "AXApplicationDialog", "AXApplicationAlertDialog"].contains(subrole) {
+                    failure = .blocked
+                    return
+                }
+                if skipsRegion(role: role, subrole: subrole, labels: {
+                    [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { AXRead.read(node, $0) as? String }
+                }) { return }
             }
             guard let children = AXRead.read(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
             for child in children {
-                walk(child, inPage: inPage, depth: depth + 1)
+                visit(child, depth: depth + 1)
                 if failure != nil { return }
             }
         }
-        walk(window, inPage: false, depth: 0)
+        if inPage {
+            guard let children = AXRead.read(root, kAXChildrenAttribute) as? [AXUIElement] else { throw Failure.busy }
+            for child in children { visit(child, depth: 0) }
+        } else {
+            visit(root, depth: 0)
+        }
         if let failure { throw failure }
-        guard documents.count == 1, let doc = documents.first else { throw Failure.document }
-        guard let url = address(doc), Page.isRoom(url) else { throw Failure.address }
-        guard let children = AXRead.read(doc, kAXChildrenAttribute) as? [AXUIElement] else { throw Failure.busy }
-        for child in children { walk(child, inPage: true, depth: 0) }
-        if let failure { throw failure }
-        guard address(doc) == url else { throw Failure.busy }
-        guard let page = Page(document: doc, url: url, buttons: buttons) else { throw Failure.controls }
-        return page
     }
 }
