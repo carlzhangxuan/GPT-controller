@@ -128,7 +128,7 @@ struct ChatKeymap {
     }
     func matches(_ query: String, key: PadKey, prefs: Preferences) -> Bool {
         let action = prefs[key]
-        let shortcut = shortcut(action, prefs)
+        let shortcut = shortcut(action == .modelLayer ? .effortPicker : action, prefs)
         let aliases: [PadAction: String] = [
             .talk: "GPT voice mic microphone speech talk dictate dictation",
             .steer: "queue queued message steer",

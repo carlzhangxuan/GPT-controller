@@ -99,19 +99,21 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-With ChatGPT in front, press **L2** to click the model and effort button by the composer. Use the D-pad to navigate that same menu, with or without holding L2. Releasing L2 has no action. Hold **L3** for pointer controls.
+With ChatGPT in front, press **L2** to open the effort panel. Hold L2 and use **← →** for effort. Press **↑** once to open **Select model**. Release L2 and use the D-pad to navigate the list, then press **×** to choose or **○** to exit. L2 never activates the pointer. Hold **L3** for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
 | ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
-| Press L2 | Open the native model menu without moving the pointer |
-| ↑ ↓ ← → in the menu | Navigate and adjust the focused control |
+| Press L2 | Show the effort panel immediately |
+| ← → in the effort panel | Adjust reasoning effort |
+| First ↑ in the effort panel | Open Select model without moving the selection |
+| D-pad in Select model | Navigate with or without L2 |
 | × during selection | Activate the focused menu choice when it can be verified |
 | ○ during selection | Exit selection and dismiss the recognized menu |
 
 Confirm a model before switching to effort. Some controls apply immediately. Check the result in ChatGPT. If a menu is closed manually, use **○** to leave selection mode. During selection, **×** cannot send the draft. Changing profiles or leaving the ChatGPT window cancels queued directions.
 
-The default **Model controls** action looks for a single visible model button next to the microphone or editor. It checks that the button is under the click point in the original foreground window. **Open models** and **Open effort** remain separate, assignable shortcut actions in **Mapping**. These shortcuts are independent of the L2 click.
+**Model controls** uses the configurable **Open effort** shortcut, then targets the model switch inside the popover for the first ↑. It never switches to recent models automatically. **Open models** remains a separately assignable shortcut for recent models.
 
 Imported profiles and custom L2 bindings keep their existing assignments. To opt in, assign **Model controls** to L2 or another button. Select **Hold for pointer** to keep pointer control alone. The model controls are scoped to the primary ChatGPT desktop app. They never bring it to the foreground or run in Google Meet.
 
@@ -126,7 +128,8 @@ Imported profiles and custom L2 bindings keep their existing assignments. To opt
 | △ | New line | Shift + Return |
 | L1 | Undo | ⌘Z |
 | D-pad | Navigate in ChatGPT | Arrow keys |
-| Press L2 | Open the model menu | Click the composer model button |
+| Press L2 | Open effort | ⌃⇧M |
+| ↑ in effort | Choose a model | Activate the model switch |
 | L3 + left stick | Move the pointer | Mouse movement |
 | L3 + right stick | Scroll vertically | Scroll wheel |
 | L3 + R1 | Click inside ChatGPT | Left mouse button |
