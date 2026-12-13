@@ -1,7 +1,7 @@
 import ControllerCore
 import SwiftUI
 
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 13, content: content)
@@ -78,8 +78,9 @@ struct PanelView: View {
                 Picker("View", selection: $service.tab) {
                     Text("Overview").tag(0)
                     Text("Mapping").tag(1)
+                    if isMeet { Text("Attack").tag(3) }
                     Text("Settings").tag(2)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 301)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: isMeet ? 372 : 301)
                 Spacer()
                 Toggle(prefs.enabled ? "Enabled" : "Paused", isOn: $service.prefs.enabled)
                     .toggleStyle(.switch).controlSize(.small).font(.callout)
@@ -89,6 +90,7 @@ struct PanelView: View {
                 switch service.tab {
                 case 1: mapping
                 case 2: preferences
+                case 3 where isMeet: MeetAttackPreview()
                 default: overview
                 }
             }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,6 +120,7 @@ struct PanelView: View {
         }
         .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
         .onChange(of: prefs.application) { _, _ in
+            if service.tab == 3 { service.tab = 0 }
             query = ""
             showAppOptions = false
         }
