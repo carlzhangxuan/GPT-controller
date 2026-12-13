@@ -442,7 +442,7 @@ struct PanelView: View {
     }
     private var modelHint: String? {
         guard let key = prefs.key(.modelLayer) else { return nil }
-        return "Hold \(key) in ChatGPT  ·  ↑↓ Models  ·  ←→ Effort"
+        return "Tap \(key) for models  ·  Hold + ↑↓ Models  ·  ←→ Effort"
     }
 
     private var applicationOptions: some View {

@@ -66,6 +66,52 @@ final class ModelControlsTests: XCTestCase {
         XCTAssertEqual(prefs[.l3], .pointer)
     }
 
+    func testSoloTapOpensOnceOnReleaseWithoutMovingOrConfirming() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier(.l2)
+        session.releaseModifier(.r2)
+        XCTAssertTrue(target.events.isEmpty)
+        session.releaseModifier(.l2)
+        session.releaseModifier(.l2)
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "list"])
+        XCTAssertTrue(session.ownsSelection)
+        session.navigate(ModelDirection(.down)!, modifier: false)
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "list", "↓"])
+    }
+
+    func testChordDoesNotReopenOnRelease() {
+        for key in [PadKey.left, .right, .up, .down] {
+            let target = Window()
+            let session = target.make()
+            session.pressModifier(.l2)
+            session.navigate(ModelDirection(key)!, modifier: true)
+            session.releaseModifier(.l2)
+            target.flush()
+            let expected = key == .up || key == .down ? ["effortPicker", "list"] : ["effortPicker"]
+            XCTAssertEqual(target.events, expected + [key.name])
+        }
+    }
+
+    func testInterruptedTapDoesNotOpenAnUnrelatedMenu() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier(.r1)
+        session.consumeTap()
+        session.releaseModifier(.r1)
+        session.pressModifier(.l2)
+        session.cancel()
+        session.releaseModifier(.l2)
+        session.pressModifier(.l2)
+        target.valid = false
+        session.releaseModifier(.l2)
+        target.flush()
+        XCTAssertTrue(target.events.isEmpty)
+        XCTAssertFalse(session.ownsSelection)
+    }
+
     func testAPlainDirectionDoesNotStartPickerAndRepeatedEdgesKeepOrder() {
         let target = Window()
         let session = target.make()

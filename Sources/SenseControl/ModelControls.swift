@@ -100,6 +100,7 @@ final class ModelControls {
     private var generation = 0
     private var picker: PadAction?
     private var confirming = false
+    private var pendingTap: PadKey?
     private(set) var ownsSelection = false
     var valid: Bool { window.valid }
 
@@ -114,7 +115,26 @@ final class ModelControls {
         self.later = later
     }
 
+    // Resolve a solo press on release. Any second button consumes the tap,
+    // including Cancel, Send and buttons with no binding.
+    func pressModifier(_ key: PadKey) {
+        guard valid else { return }
+        pendingTap = key
+        status("Release for models · ↑↓ Models · ←→ Effort")
+    }
+
+    func consumeTap() { pendingTap = nil }
+
+    func releaseModifier(_ key: PadKey) {
+        guard key == pendingTap else { return }
+        consumeTap()
+        guard valid else { return }
+        status("Opening models…")
+        select(.modelPicker)
+    }
+
     func select(_ action: PadAction, arrow: Int? = nil) {
+        consumeTap()
         guard action.isPicker, !confirming, steps.count < 24 else { return }
         ownsSelection = true
         steps.append(.open(action))
@@ -139,6 +159,7 @@ final class ModelControls {
     }
 
     func cancel(dismiss: Bool = false) {
+        consumeTap()
         generation &+= 1
         steps.removeAll()
         if dismiss && picker != nil && window.valid { window.dismiss() }

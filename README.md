@@ -99,11 +99,12 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone leaves the menu closed and the pointer still. Hold **L3** (press the left stick) for pointer controls.
+Bring the current ChatGPT desktop app to the foreground. Tap **L2** to open the model list without moving the selection. Alternatively, hold **L2** and tap the **D-pad**. Releasing L2 after a combination won't reopen the list. Hold **L3** (press the left stick) for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
 | ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
+| Tap L2 | Open the model list on release |
 | L2 + ↑ or ↓ | Open the model list and move up or down |
 | L2 + ← or → | Open the effort controls and adjust left or right |
 | × during selection | Activate the focused menu choice when it can be verified |
@@ -126,6 +127,7 @@ Imported profiles and custom L2 bindings keep their existing assignments. To opt
 | △ | New line | Shift + Return |
 | L1 | Undo | ⌘Z |
 | D-pad | Navigate in ChatGPT | Arrow keys |
+| Tap L2 | Open the model list | Select model or recent models |
 | L2 + ↑ / ↓ | Choose model | Select model or recent models |
 | L2 + ← / → | Adjust reasoning effort | Effort controls |
 | L3 + left stick | Move the pointer | Mouse movement |
