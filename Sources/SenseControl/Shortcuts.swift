@@ -137,8 +137,8 @@ struct ChatKeymap {
             .pointer: "mouse stick scroll", .delete: "erase", .open: "launch",
             .modelLayer: "model models reasoning effort power dpad d-pad arrows",
             .modelPicker: "model recent models", .effortPicker: "reasoning effort power",
-            .meetMic: "microphone audio mute unmute", .meetCamera: "camera cam video preview",
-            .meetCheck: "test microphone level sound audio preview",
+            .meetMic: "microphone audio mute unmute preview in call", .meetCamera: "camera cam video preview in call",
+            .meetCheck: "test microphone level sound audio settings preview in call",
             .meetJoin: "join now ask to join enter hold",
         ]
         func normalize(_ value: String) -> String {

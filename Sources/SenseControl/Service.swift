@@ -604,12 +604,20 @@ final class Service: ObservableObject {
         }
         return stroke.post(to: pid)
     }
+    func checkMeetTab() {
+        guard prefs.application == .googleMeet, hasControlAccess() else { return }
+        do { status = try ChromeMeet.checkTab() }
+        catch { status = error.localizedDescription }
+    }
+
     private func meetButton(_ key: PadKey, _ action: PadAction) {
         guard prefs.enabled, editing == nil else { return }
         cancelAction()
         guard action.isMeet, hasControlAccess() else { return }
-        guard let meet = ChromeMeet.current() else {
-            report("Open the Google Meet preview in the active Chrome tab.")
+        let meet: ChromeMeet
+        do { meet = try ChromeMeet.current() }
+        catch {
+            report(error.localizedDescription)
             return
         }
         if let reason = meet.unavailable(action) {

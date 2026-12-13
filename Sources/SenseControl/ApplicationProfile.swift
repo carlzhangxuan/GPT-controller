@@ -34,8 +34,8 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-// A Meet profile can reassign preview actions. It never supplies a browser,
-// a URL, a shortcut, a selector, or permission to automate an active meeting.
+// A Meet profile can reassign actions. It never supplies a browser, URL,
+// shortcut, selector or a way to leave a call.
 struct MeetMapping: Codable, Equatable {
     let schema: Int
     let application: ApplicationProfile
@@ -67,7 +67,7 @@ extension Preferences {
     var mappingName: String { application == .chatGPT ? profile.name : meetProfile.name }
     var hasImportedMapping: Bool { application == .chatGPT ? importedProfile != nil : importedMeet != nil }
     var launchName: String { application == .chatGPT ? appName(openApp) : application.name }
-    var activityName: String { application == .chatGPT ? "ChatGPT dictation" : "Meet preview" }
+    var activityName: String { application == .chatGPT ? "ChatGPT dictation" : "Google Meet" }
 
     mutating func importActiveProfile(_ data: Data) throws {
         switch application {

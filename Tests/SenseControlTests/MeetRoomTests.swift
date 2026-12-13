@@ -2,8 +2,8 @@ import XCTest
 
 @testable import SenseControl
 
-final class MeetPreviewTests: XCTestCase {
-    typealias Page = MeetPreview<Int>
+final class MeetRoomTests: XCTestCase {
+    typealias Page = MeetRoom<Int>
     let mic = Page.Button(node: 1, kind: .micOn)
     let camera = Page.Button(node: 2, kind: .cameraOff)
     let join = Page.Button(node: 3, kind: .join)
@@ -26,13 +26,72 @@ final class MeetPreviewTests: XCTestCase {
         }
     }
 
-    func testNoHomepageInCallOrConflictingJoinTargets() {
-        let leave = Page.Button(node: 4, kind: .inCall)
+    func testNoHomepageOrConflictingTargets() {
+        let leave = Page.Button(node: 4, kind: .leave)
         XCTAssertNil(page([join]))
         XCTAssertNil(page([mic, camera]))
-        XCTAssertNil(page([mic, camera, leave]))
+        XCTAssertNil(page([mic, camera, leave, leave]))
         XCTAssertNil(page([mic, camera, join, leave]))
         XCTAssertNil(page([mic, join, .init(node: 5, kind: .request)]))
+    }
+
+    func testLiveCallHasAudioAndCameraButCannotJoinOrLeave() throws {
+        let buttons = try ["音频设置", "开启麦克风", "开启摄像头", "退出通话"].enumerated().map {
+            Page.Button(node: $0.offset, kind: try XCTUnwrap(MeetControl.identify($0.element)))
+        }
+        let call = try XCTUnwrap(page(buttons, url: room + "&pli=1"))
+        XCTAssertEqual(call.stage, .call)
+        XCTAssertEqual(call.summary, "In call · Mic off · Camera off")
+        XCTAssertEqual(call.plan(.meetMic), .press(buttons[1]))
+        XCTAssertEqual(call.plan(.meetCamera), .press(buttons[2]))
+        XCTAssertEqual(call.plan(.meetCheck), .press(buttons[0]))
+        guard case .blocked = call.plan(.meetJoin) else { return XCTFail("Unexpected join") }
+        for action in PadAction.allCases {
+            XCTAssertNotEqual(call.plan(action), .press(buttons[3]))
+        }
+    }
+
+    func testDeviceSelectorsAndTransferPreviewCannotMoveACall() throws {
+        let buttons = try ["关闭麦克风", "关闭摄像头", "麦克风: USB Mic", "摄像头: USB Camera", "在此处切换"]
+            .enumerated().map { Page.Button(node: $0.offset, kind: try XCTUnwrap(MeetControl.identify($0.element))) }
+        let preview = try XCTUnwrap(page(buttons, url: room + "&pli=1"))
+        XCTAssertEqual(preview.stage, .transfer)
+        XCTAssertEqual(preview.plan(.meetCheck), .press(buttons[2]))
+        XCTAssertEqual(preview.plan(.meetMic), .press(buttons[0]))
+        XCTAssertEqual(preview.plan(.meetCamera), .press(buttons[1]))
+        guard case .blocked = preview.plan(.meetJoin) else { return XCTFail("Unexpected transfer") }
+        XCTAssertNil(page(buttons + [join]))
+        XCTAssertEqual(MeetControl.identify("Microphone: Headset"), .audio)
+        XCTAssertEqual(MeetControl.identify("マイク：外部"), .audio)
+        XCTAssertNil(MeetControl.identify("Speaker: Microphone"))
+        XCTAssertNil(MeetControl.identify("Camera: "))
+    }
+
+    func testPreviewWithDeviceSelectorsBeforeJoinLoads() throws {
+        let audio = Page.Button(node: 8, kind: .audio)
+        let video = Page.Button(node: 9, kind: .videoInput)
+        let controls = [mic, camera, audio, video]
+        XCTAssertNil(page([mic, camera, audio]))
+        let loading = try XCTUnwrap(page(controls))
+        XCTAssertEqual(loading.plan(.meetCamera), .press(camera))
+        XCTAssertEqual(loading.plan(.meetCheck), .press(audio))
+        guard case .blocked = loading.plan(.meetJoin) else { return XCTFail("No Join control") }
+        let ready = try XCTUnwrap(page(controls + [join]))
+        XCTAssertEqual(ready.plan(.meetJoin), .press(join))
+        XCTAssertFalse(loading.stillTargets(ready, action: .meetJoin))
+    }
+
+    func testCallAndPreviewCannotExchangeActionsOrAccounts() throws {
+        let leave = Page.Button(node: 4, kind: .leave)
+        let before = try XCTUnwrap(page([mic, camera, join]))
+        let call = try XCTUnwrap(page([mic, camera, leave]))
+        let other = try XCTUnwrap(page([mic, camera, leave], url: "https://meet.google.com/abc-defg-hij?authuser=2"))
+        XCTAssertTrue(call.stillTargets(call, action: .meetMic))
+        XCTAssertFalse(call.stillTargets(other, action: .meetMic))
+        XCTAssertFalse(call.stillTargets(before, action: .meetMic))
+        XCTAssertFalse(before.stillTargets(call, action: .meetCamera))
+        XCTAssertFalse(before.stillTargets(call, action: .meetJoin))
+        guard case .blocked = call.plan(.meetCheck) else { return XCTFail("Mic must stay unchanged") }
     }
 
     func testTogglesAndJoinUseExactControls() throws {

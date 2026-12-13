@@ -202,17 +202,20 @@ struct PanelView: View {
                         HStack {
                             Label("Google Chrome", systemImage: "globe")
                             Spacer()
-                            Text("Before joining").font(.callout).foregroundStyle(.secondary)
+                            Text("Preview & in call").font(.callout).foregroundStyle(.secondary)
                         }
-                        Text("Use the active Meet preview tab. Check mic uses the input selected in Meet.")
+                        Text("Keep Meet in front for mic and camera controls. Join only works in preview.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(
                                 horizontal: false, vertical: true)
-                        Button {
-                            query = ""
-                            service.tab = 1
-                        } label: {
-                            Label("Edit Meet mapping", systemImage: "gamecontroller").frame(
-                                maxWidth: .infinity)
+                        HStack {
+                            Button("Check tab") { service.checkMeetTab() }
+                                .help("Read the selected Chrome tab without changing any meeting controls.")
+                            Button {
+                                query = ""
+                                service.tab = 1
+                            } label: {
+                                Label("Edit mapping", systemImage: "gamecontroller").frame(maxWidth: .infinity)
+                            }
                         }
                     } else {
                         HStack {
@@ -343,7 +346,7 @@ struct PanelView: View {
                             Text("Edit a mapping").font(.headline)
                             Text(
                                 isMeet
-                                    ? "Choose a preview action for any button. Open the meeting in the active Google Chrome tab before using the controls."
+                                    ? "Choose an action for any button. Keep the Meet tab in front in Chrome."
                                     : "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
                             )
                             .font(.callout).foregroundStyle(.secondary).fixedSize(
@@ -354,7 +357,7 @@ struct PanelView: View {
                 }
                 Text(
                     isMeet
-                        ? "Google Chrome · Before joining only. Button changes are saved locally for this profile."
+                        ? "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
                         : "Choose an action, then click its Mac shortcut to edit it. Changes save automatically."
                 )
                 .font(.callout).foregroundStyle(.secondary)
@@ -422,7 +425,7 @@ struct PanelView: View {
                 }
                 if showSteer && !isMeet { steerSetting }
                 if showSteer && isMeet {
-                    Label("Before joining only", systemImage: "video")
+                    Label("Preview and in-call controls", systemImage: "video")
                         .font(.callout).foregroundStyle(.secondary).frame(height: 26)
                 }
             }
@@ -434,7 +437,7 @@ struct PanelView: View {
         case .click: return "Mouse"
         case .open: return "Hold 0.8 s"
         case .meetJoin: return "Hold 1 s"
-        case .meetCheck: return "Preview"
+        case .meetCheck: return "Meet audio"
         case .meetMic, .meetCamera: return "Tap"
         default: return "—"
         }
@@ -452,12 +455,12 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(prefs.application.name + " options").font(.headline)
             if isMeet {
-                Label("Google Chrome · Before joining", systemImage: "video")
+                Label("Google Chrome · Preview & in call", systemImage: "video")
                 Text(
-                    "Open your meeting link in Chrome and keep the preview tab in front. The controls stop when you enter a call."
+                    "Keep Meet in front to control the mic and camera. Join is inactive during calls."
                 )
                 Text(
-                    "Check mic uses Meet’s microphone. Test mic in Overview checks the Mac default input separately."
+                    "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."
                 )
                 Text(joinHint)
                 Button("Edit Meet mapping") {
