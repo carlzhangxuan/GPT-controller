@@ -146,7 +146,8 @@ struct MappingProfile: Codable, Equatable {
 extension PadAction {
     var usesShortcut: Bool {
         switch self {
-        case .open, .click, .pointer, .none, .steer, .modelLayer, .meetMic, .meetCamera, .meetCheck, .meetJoin:
+        case .open, .click, .pointer, .none, .steer, .modelLayer, .meetMic, .meetHoldMic,
+            .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin:
             return false
         default: return true
         }

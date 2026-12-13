@@ -1,6 +1,6 @@
 # Sense control
 
-Use a DualSense with ChatGPT or the Google Meet preview in Chrome on macOS. Choose **Overview → Application** to switch profiles. The button guide, Mapping page, app options and Open button follow your selection. Sense control remembers the last application and saves each profile’s button changes separately.
+Use a DualSense with ChatGPT or Google Meet in Chrome on macOS. Choose **Overview → Application** to switch profiles. The button guide, Mapping page, app options and Open button follow your selection. Sense control remembers the last application and saves each profile’s button changes separately.
 
 ![Google Meet selected in Overview](Assets/MeetOverview.png)
 
@@ -31,22 +31,32 @@ Closing the window leaves Sense control running. Use the controller icon in the 
 
 ## Google Meet in Chrome
 
-Choose **Google Meet**. Open a meeting link in a regular Google Chrome window. Keep the pre-join page in the foreground. **Open Google Meet** opens the Meet home page in Chrome. It does not start a call. Chrome handles site permissions for the microphone and camera.
+Choose **Google Meet**. Open the meeting link in regular Google Chrome and keep its tab in front for controller actions. **Open Google Meet** opens the Meet home page. Chrome handles site permissions.
 
-| Button | Preview action |
-| --- | --- |
-| Tap R2 | Toggle the microphone |
-| Tap □ | Toggle the camera |
-| Tap △ | Check the mic selected in Meet. Speak and look for movement in Meet’s level bars. |
-| Hold × for one second | Activate **Join now** or **Ask to join**. Release early to cancel. |
+| Button | Before joining | During a call |
+| --- | --- | --- |
+| Tap R1 | Toggle microphone (⌘D) | Toggle microphone (⌘D) |
+| Hold R2 | Unmute while held | Unmute while held |
+| Tap L1 | Toggle camera (⌘E) | Toggle camera (⌘E) |
+| Hold L2 | Show video while held | Show video while held |
+| Tap △ | Check the mic selected in Meet or open the input menu | Open Meet audio settings |
+| Hold × for one second | **Join now** or **Ask to join**. Release early to cancel. | No action |
 
-**Check mic** opens Meet’s native check or audio controls when available. Where Meet displays a meter directly, the action points you to the preview. If the mic is muted, enable it first with **R2**. This action never starts the separate Mac input test. See [Google’s preview instructions](https://support.google.com/meet/answer/10409699?hl=en).
+**Temporary controls** leave an already-on device alone. If the device starts off, holding the trigger turns it on. Releasing the trigger turns it back off. The two holds work independently. Release both before joining. Square is unassigned by default. Existing custom bindings and imported profiles keep their assignments.
 
-The Meet adapter looks for a standard meeting code on an HTTPS page at `meet.google.com`, a unique join or request button and a preview toggle. It rechecks the tab, room, controls and media states before joining. It skips ambiguous controls, other tabs and meetings already in progress. Page layout and localized button names can change. Check the result in Chrome. The app never grants site permissions or confirms a browser prompt.
+Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. Leaving Chrome, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
 
-The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to the four preview actions or Unassigned. Its JSON cannot change the browser, website or join gesture.
+**Overview → Check tab** reads the selected tab of Chrome’s main window and shows the meeting stage, Join availability and device states. It never presses a control. Return to Chrome to use your controller. Close permission dialogs in Chrome yourself.
 
-![Google Meet preview mappings](Assets/MeetMapping.png)
+**Joining from preview** works with English and Chinese button labels, including **Join now** (立即加入) and **Ask to join** (申请加入). Hold × for one second starting at button down. The overlay shows when the hold starts. Sense control uses Space only when Chrome confirms the exact Join button has keyboard focus. Otherwise it presses that button through Accessibility. It checks the result once and never retries automatically. If you see **Still in preview** or **Join unconfirmed**, check Meet before trying again. An admission request may need host approval.
+
+**Check mic** uses Meet’s input selector, native check or preview meter. It never unmutes the microphone or starts the separate Mac input test. See [Google’s preview instructions](https://support.google.com/meet/answer/10409699?hl=en).
+
+If another device is already connected and Meet offers **Switch here**, the media controls still work on the local preview. Handle device transfers in Meet. No mapping can leave a call. The adapter verifies the HTTPS Meet room URL, active window, document, stage and unique enabled control again before acting. Joining also requires unchanged media settings.
+
+The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to these six actions or Unassigned. Its JSON cannot change the browser, website or join gesture.
+
+![Google Meet mappings](Assets/MeetMapping.png)
 
 ### Attack tab · Silent preview
 
@@ -185,7 +195,7 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 ## Architecture
 
 - [ApplicationProfile.swift](Sources/SenseControl/ApplicationProfile.swift) defines the available apps, names, supported actions and profile import/export. The controller layer does not depend on an application.
-- [ChromeMeet.swift](Sources/SenseControl/ChromeMeet.swift) reads the foreground Chrome window through macOS Accessibility. [MeetPreview.swift](Sources/SenseControl/MeetPreview.swift) selects pre-join controls. It uses room information only during the gesture and does not store it.
+- [ChromeMeet.swift](Sources/SenseControl/ChromeMeet.swift) reads the foreground Chrome window through macOS Accessibility. [MeetRoom.swift](Sources/SenseControl/MeetRoom.swift) distinguishes previews, transfer prompts and calls. It uses room information only during the gesture and does not store it.
 
 - [ControllerCore](Sources/ControllerCore) is an independent Swift target. It uses GameController, normalizes button edges, tracks each held action, distinguishes taps from holds and computes stick velocity. It has no ChatGPT identifiers or keyboard shortcuts.
 - [Profile.swift](Sources/SenseControl/Profile.swift) and [Shortcuts.swift](Sources/SenseControl/Shortcuts.swift) validate the mapping and resolve overrides. Changes to shortcuts or button assignments only require a mapping update.

@@ -23,8 +23,8 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertFalse(prefs.permits(old.openApp))
         XCTAssertEqual(prefs.launchName, "Google Meet")
         XCTAssertNil(prefs.key(.send))
-        XCTAssertEqual(prefs[.square], .meetCamera)
-        prefs[.square] = .none
+        XCTAssertEqual(prefs[.l1], .meetCamera)
+        prefs[.l1] = .none
         prefs[.circle] = .meetCamera
         let stored = try JSONEncoder().encode(prefs)
         prefs = try JSONDecoder().decode(Preferences.self, from: stored)
@@ -41,7 +41,7 @@ final class ApplicationProfileTests: XCTestCase {
         prefs.application = .googleMeet
         XCTAssertEqual(prefs[.circle], .meetCamera)
         prefs.restoreDefaults()
-        XCTAssertEqual(prefs[.square], .meetCamera)
+        XCTAssertEqual(prefs[.l1], .meetCamera)
         XCTAssertEqual(prefs[.circle], .none)
         XCTAssertEqual(prefs.pointerSpeed, 1050)
     }
@@ -49,21 +49,24 @@ final class ApplicationProfileTests: XCTestCase {
     func testMeetDefaultsActionsAndSearchAreScoped() throws {
         var p = Preferences()
         p.application = .googleMeet
-        XCTAssertEqual(p[.r2], .meetMic)
-        XCTAssertEqual(p[.square], .meetCamera)
+        XCTAssertEqual(p[.r2], .meetHoldMic)
+        XCTAssertEqual(p[.r1], .meetMic)
+        XCTAssertEqual(p[.l1], .meetCamera)
+        XCTAssertEqual(p[.l2], .meetHoldCamera)
+        XCTAssertEqual(p[.square], .none)
         XCTAssertEqual(p[.triangle], .meetCheck)
         XCTAssertEqual(p[.cross], .meetJoin)
-        XCTAssertEqual(PadKey.allCases.filter { p[$0] != .none }.count, 4)
-        XCTAssertEqual(p.application.actions, [.none, .meetMic, .meetCamera, .meetCheck, .meetJoin])
+        XCTAssertEqual(PadKey.allCases.filter { p[$0] != .none }.count, 6)
+        XCTAssertEqual(p.application.actions, [.none, .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin])
         let map = ChatKeymap()
-        for (term, key) in [("mute", PadKey.r2), ("video", .square), ("test", .triangle), ("hold", .cross)] {
+        for (term, key) in [("mute", PadKey.r2), ("video", .l1), ("⌘E", .l2), ("Cmd+D", .r1), ("test", .triangle), ("hold", .cross)] {
             XCTAssertTrue(map.matches(term, key: key, prefs: p))
         }
         for term in ["send", "steer", "dictate", "Cmd+Shift+D"] {
             XCTAssertFalse(PadKey.allCases.contains { map.matches(term, key: $0, prefs: p) })
         }
         p[.r2] = .talk
-        XCTAssertEqual(p[.r2], .meetMic)
+        XCTAssertEqual(p[.r2], .meetHoldMic)
         p.application = .chatGPT
         p[.r2] = .meetMic
         XCTAssertEqual(p[.r2], .talk)
@@ -90,10 +93,10 @@ final class ApplicationProfileTests: XCTestCase {
         let exported = try MeetMapping.decode(p.exportActiveProfile())
         XCTAssertEqual(exported.buttons["r2"], .meetCamera)
         p.restoreDefaults()
-        XCTAssertEqual(p[.r2], .meetMic)
+        XCTAssertEqual(p[.r2], .meetHoldMic)
         XCTAssertEqual(p[.l1], .meetCheck)
         p.useActiveBuiltIn()
-        XCTAssertEqual(p[.l1], .none)
+        XCTAssertEqual(p[.l1], .meetCamera)
         p.application = .chatGPT
         XCTAssertEqual(p.mappingName, chat.name)
         XCTAssertEqual(p.holdSendMilliseconds, 1000)
@@ -116,7 +119,7 @@ final class ApplicationProfileTests: XCTestCase {
             XCTAssertThrowsError(try p.importActiveProfile(JSONEncoder().encode(bad)))
         }
         XCTAssertFalse(p.hasImportedMapping)
-        XCTAssertEqual(p[.r2], .meetMic)
+        XCTAssertEqual(p[.r2], .meetHoldMic)
     }
 
     func testServiceSwitchClearsStatusAndPreservesHeldTriggerUntilRelease() {
@@ -136,7 +139,7 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertTrue(s.keys.isEmpty)
         s.button(.r2, 1)
         XCTAssertEqual(s.lastKey, .r2)
-        XCTAssertEqual(s.prefs[.r2], .meetMic)
+        XCTAssertEqual(s.prefs[.r2], .meetHoldMic)
         XCTAssertEqual(s.phase, .idle)
     }
 }

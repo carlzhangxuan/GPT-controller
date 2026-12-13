@@ -220,7 +220,7 @@ final class ModelControlsTests: XCTestCase {
         prefs.application = .googleMeet
         XCTAssertNil(defaultMap.pickerShortcut(.modelPicker, prefs))
         XCTAssertFalse(prefs.application.actions.contains(.modelLayer))
-        XCTAssertEqual(prefs[.l2], .none)
+        XCTAssertEqual(prefs[.l2], .meetHoldCamera)
     }
 
     func testOldProfilesKeepExplicitPointerChoiceAndGetBothShortcuts() throws {

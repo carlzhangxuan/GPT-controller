@@ -46,6 +46,18 @@ final class Service: ObservableObject {
     private var composer: Composer?
     private var sendPress = TimedPress<Composer>()
     private var joinHold = TimedPress<ChromeMeet>()
+    private lazy var meetMic = MeetMediaControl(.mic, report: meetFeedback)
+    private lazy var meetCamera = MeetMediaControl(.camera, report: meetFeedback)
+    private lazy var meetFeedback: (String, Bool) -> Void = { [weak self] message, warning in
+        guard let self, self.prefs.application == .googleMeet || warning
+        else { return }
+        self.report(message)
+    }
+
+    private func releaseMeetDevices() {
+        meetMic.release()
+        meetCamera.release()
+    }
     private var pendingJoin: PadKey?
     private var actionID = 0
     private var targetPID: pid_t?
@@ -86,6 +98,7 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if next?.bundleIdentifier != ChromeMeet.bundle { self.releaseMeetDevices() }
                 if next?.processIdentifier != self.targetPID { self.cancelAction() }
                 if let composer = self.composer, let next, next.processIdentifier != composer.pid,
                     !composer.app.isActive
@@ -167,6 +180,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        releaseMeetDevices()
         endModels()
         interrupt()
         cancelAction()
@@ -196,9 +210,12 @@ final class Service: ObservableObject {
         if prefs.application == .googleMeet {
             if down {
                 meetButton(key, action)
+            } else if action == .meetHoldMic {
+                meetMic.release(key)
+            } else if action == .meetHoldCamera {
+                meetCamera.release(key)
             } else if pendingJoin == key {
-                cancelAction()
-                report("Hold \(key.name) for one second to join.")
+                resolveJoin(key, joinHold.release(key, now: now))
             }
             return
         }
@@ -604,36 +621,72 @@ final class Service: ObservableObject {
         }
         return stroke.post(to: pid)
     }
+    func checkMeetTab() {
+        guard prefs.application == .googleMeet, hasControlAccess() else { return }
+        do { status = try ChromeMeet.checkTab() }
+        catch { status = error.localizedDescription }
+    }
+
     private func meetButton(_ key: PadKey, _ action: PadAction) {
+        let pressedAt = now
         guard prefs.enabled, editing == nil else { return }
         cancelAction()
         guard action.isMeet, hasControlAccess() else { return }
-        guard let meet = ChromeMeet.current() else {
-            report("Open the Google Meet preview in the active Chrome tab.")
+        let meet: ChromeMeet
+        do { meet = try ChromeMeet.current() }
+        catch {
+            report(error.localizedDescription)
             return
         }
         if let reason = meet.unavailable(action) {
             report(reason)
             return
         }
+        if let device = action.meetDevice {
+            let control = device == .mic ? meetMic : meetCamera
+            control.press(key, temporary: action.temporary, in: meet)
+            return
+        }
         guard action == .meetJoin else {
             report(meet.perform(action))
+            return
+        }
+        guard !meetMic.active, !meetCamera.active else {
+            report("Release the mic and camera controls before joining.")
             return
         }
         pendingJoin = key
         targetPID = meet.pid
         let token = actionID
-        status = "Hold \(key.name) to join. Release to cancel."
-        let hold = joinHold.begin(key, now: now, duration: 1, context: meet)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.actionID == token, self.pendingJoin == key else { return }
-            self.pendingJoin = nil
-            guard let ready = self.joinHold.timeout(hold) else { return }
-            guard self.keys.contains(key), self.prefs.application == .googleMeet,
-                self.prefs.enabled, self.prefs[key] == action, self.hasControlAccess()
-            else { return }
-            self.report(ready.context.perform(action))
+        // Time spent inspecting Chrome counts toward the hold. A release that
+        // beats a delayed timer can resolve it, but never dispatch a second join.
+        let hold = joinHold.begin(key, now: pressedAt, duration: 1, context: meet)
+        report("Hold \(key.name) for 1 second to join. Release early to cancel.")
+        let remaining = max(0, pressedAt + 1 - now)
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+            guard let self, self.actionID == token, self.pendingJoin == key, self.keys.contains(key) else { return }
+            self.resolveJoin(key, self.joinHold.timeout(hold))
         }
+    }
+
+    private func resolveJoin(_ key: PadKey, _ result: TimedPress<ChromeMeet>.Result?) {
+        guard let result, pendingJoin == key else { return }
+        pendingJoin = nil
+        guard result.gesture == .hold else {
+            report("Hold \(key.name) for one second to join.")
+            return
+        }
+        guard prefs.application == .googleMeet, prefs.enabled, prefs[key] == .meetJoin,
+            editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
+        else { return }
+        let token = actionID
+        let room = result.context
+        report(room.perform(.meetJoin) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, self.actionID == token, let message = room.joinFeedback() else { return }
+                self.report(message)
+            }
+        })
     }
 
     func openSelectedApp() {

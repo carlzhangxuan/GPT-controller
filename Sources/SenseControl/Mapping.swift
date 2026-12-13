@@ -4,13 +4,13 @@ import Foundation
 enum PadAction: String, Codable, CaseIterable, Identifiable {
     case none, talk, send, steer, cancel, lineBreak, delete, undo, redo, pointer, click, open
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
-    case meetMic, meetCamera, meetCheck, meetJoin
+    case meetMic, meetHoldMic, meetCamera, meetHoldCamera, meetCheck, meetJoin
     case modelLayer, modelPicker, effortPicker
     var isPicker: Bool { self == .modelPicker || self == .effortPicker }
     var isArrow: Bool { [.up, .down, .left, .right].contains(self) }
     var isMeet: Bool {
         switch self {
-        case .meetMic, .meetCamera, .meetCheck, .meetJoin: return true
+        case .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin: return true
         default: return false
         }
     }
@@ -43,7 +43,9 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .modelPicker: return "Open models"
         case .effortPicker: return "Open effort"
         case .meetMic: return "Toggle mic"
+        case .meetHoldMic: return "Hold to talk"
         case .meetCamera: return "Toggle camera"
+        case .meetHoldCamera: return "Hold for camera"
         case .meetCheck: return "Check mic"
         case .meetJoin: return "Join meeting"
         }
