@@ -50,6 +50,11 @@ struct Preferences: Equatable, Codable {
     var summonForDictation: Bool?
     var shortcutOverrides: [String: Shortcut]?
     var canSummon: Bool { summonForDictation ?? true }
+    var steerActivationOverride: SteerActivation?
+    var steerActivation: SteerActivation {
+        get { steerActivationOverride ?? profile.steering.activation ?? .click }
+        set { steerActivationOverride = newValue }
+    }
     var holdSendOverride: Int?
     var holdSendMilliseconds: Int {
         get { holdSendOverride ?? profile.steering.holdSendMilliseconds }

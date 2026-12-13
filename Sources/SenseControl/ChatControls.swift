@@ -57,11 +57,12 @@ struct ChatControls<Node: Hashable> {
 
     // Never use the draft submit tooltip as a queue action. Electron sometimes
     // splits adjacent queue actions into sibling groups or hides them until hover.
-    var queuedAction: Control? {
+    var queuedAction: Control? { queuedActions.first }
+    var queuedActions: [Control] {
         let config = profile.steering
         let markers = buttons.filter { $0.matches(config.rowLabels) }
         let actions = buttons.filter { $0.matches(config.steerLabels) }
-        guard !actions.isEmpty else { return nil }
+        guard !actions.isEmpty else { return [] }
         let fieldFrame = editor?.frame
         let micFrames = microphones.compactMap(\.frame)
         let candidates = actions.filter { item in
@@ -83,14 +84,14 @@ struct ChatControls<Node: Hashable> {
         }
         // The lowest row is closest to the draft. A disabled newest item must not
         // cause an older item to be sent instead.
-        return candidates.sorted { ($0.frame?.midY ?? 0) > ($1.frame?.midY ?? 0) }.first
+        return candidates.sorted { ($0.frame?.midY ?? 0) > ($1.frame?.midY ?? 0) }
     }
 }
 
 extension Composer {
     typealias Controls = ChatControls<AXUIElement>
 
-    private static func controlFrame(_ node: AXUIElement) -> CGRect? {
+    static func controlFrame(_ node: AXUIElement) -> CGRect? {
         guard let pos = read(node, kAXPositionAttribute), CFGetTypeID(pos) == AXValueGetTypeID(),
             let size = read(node, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
         else { return nil }
@@ -187,20 +188,5 @@ extension Composer {
             return false
         }
         return CFEqual(actual, editor) || Self.read(editor, kAXFocusedAttribute) as? Bool == true
-    }
-
-    enum SteerResult { case pressed, unavailable, disabled, busy, uncertain, changed, failed }
-    func steerQueued() -> SteerResult {
-        guard app.bundleIdentifier == profile.primaryBundle, hasOriginalWindow else { return .changed }
-        guard let action = controls(queue: true).queuedAction else { return .unavailable }
-        guard action.enabled else { return .disabled }
-        guard !inspect().busy else { return .busy }
-        guard hasOriginalWindow else { return .changed }
-        guard Self.read(action.node, kAXEnabledAttribute) as? Bool != false else { return .disabled }
-        switch AXUIElementPerformAction(action.node, kAXPressAction as CFString) {
-        case .success: return .pressed
-        case .cannotComplete: return .uncertain
-        default: return .failed
-        }
     }
 }

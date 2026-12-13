@@ -170,6 +170,7 @@ final class Service: ObservableObject {
             return
         }
         guard prefs.enabled, action != .none, editing == nil else { return }
+        if action == .steer && now < steerBlockedUntil { return }
         cancelAction()
         if action == .cancel && phase != .idle {
             interrupt()
@@ -311,28 +312,58 @@ final class Service: ObservableObject {
             report("Steer canceled. Check the active ChatGPT window.")
             return
         }
-        let outcome = target.steerQueued()
-        // Wait for an incoming queued row to render. Never retry a press, even on timeout.
-        if (outcome == .unavailable || outcome == .disabled) && attempt < 3 {
-            let token = actionID
+        let token = actionID
+        switch target.prepareSteer(prefs.steerActivation) {
+        case .unavailable where attempt < 3, .disabled where attempt < 3:
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
                 guard let self, self.actionID == token else { return }
                 self.steer(target, attempt: attempt + 1)
             }
-            return
-        }
-        switch outcome {
-        case .pressed:
-            steerBlockedUntil = now + 0.75
-            report("Pressed Steer on the queued message.")
+        case .ready(let action):
+            // Let Electron reveal hover controls. Revalidate the exact button before clicking.
+            steerBlockedUntil = now + 0.4
+            DispatchQueue.main.asyncAfter(deadline: .now() + (action.point == nil ? 0 : 0.09)) { [weak self] in
+                defer {
+                    if let point = action.point {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { point.restore() }
+                    }
+                }
+                guard let self, self.actionID == token, self.phase == .idle, self.editing == nil,
+                    self.activePID == target.pid, self.hasControlAccess()
+                else { return }
+                guard target.activateSteer(action) else {
+                    self.report("Steer was covered or moved. Nothing clicked.")
+                    return
+                }
+                self.steerBlockedUntil = self.now + 1.5
+                self.status = "Steer requested. Checking the queue…"
+                self.verifySteer(target, action.observation, token: token, attempt: 0)
+            }
         case .unavailable: report("Steer not found. Check the ChatGPT queue.")
         case .disabled: report("ChatGPT has disabled Steer for this message.")
         case .busy: report("Wait for ChatGPT to finish dictation.")
-        case .uncertain:
-            steerBlockedUntil = now + 1.5
-            report("Check the queue in ChatGPT before trying again.")
         case .changed: report("ChatGPT window changed. Steer canceled.")
-        case .failed: report("Found Steer but ChatGPT rejected the press.")
+        case .obscured: report("Steer is not visible or the pointer is busy.")
+        }
+    }
+
+    private func verifySteer(_ target: Composer, _ observation: Composer.Observation, token: Int, attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.24 : 0.33)) { [weak self] in
+            guard let self, self.actionID == token, self.phase == .idle, self.activePID == target.pid else {
+                return
+            }
+            guard target.hasOriginalWindow else {
+                self.status = "Window changed. Steer could not be verified."
+                return
+            }
+            let next = target.observeSteer(observation, last: attempt >= 3)
+            guard self.actionID == token, target.hasOriginalWindow else { return }
+            switch next.state {
+            case .pending: self.verifySteer(target, next, token: token, attempt: attempt + 1)
+            case .changed: self.status = "Queued item disappeared. Check ChatGPT."
+            case .unchanged: self.report("Steer did not clear the queued item.")
+            case .inconclusive: self.report("Steer unconfirmed. Check the ChatGPT queue.")
+            }
         }
     }
 

@@ -25,6 +25,7 @@
   },
   "queuedMessage": {
     "holdSendMilliseconds": 0,
+    "activation": "click",
     "steerLabels": ["Steer", "Steer message", "Steer queued message"],
     "steerHelp": ["Submit without interrupting the model"],
     "rowLabels": ["Delete queued message", "Queued message actions"]

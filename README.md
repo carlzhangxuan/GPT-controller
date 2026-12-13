@@ -39,8 +39,11 @@ If the switch in System Settings is on but R2 still shows **Enable Accessibility
 ## Steer a queued message
 
 1. While ChatGPT is working, dictate a follow-up and review it. Tap **×** to submit it.
-2. When the follow-up appears in the queue, **tap □ once**. Sense control looks for **Steer** on the queued item closest to the editor. It briefly retries the search while the queue appears. It never retries an ambiguous press.
-3. Check the queue in ChatGPT. If the item was already delivered, there is nothing to steer. The Steer action never presses Return and cannot submit a new draft via a shortcut. The status line reports whether it could find and press the button. Only ChatGPT can confirm delivery.
+2. When the follow-up appears in the queue, **tap □ once**. Keep the ChatGPT window visible and leave the mouse still for a moment. Sense control looks for the **Steer** button nearest the editor. It briefly retries the search while the queue appears.
+3. With **Click** selected, the pointer moves over the detected button. Sense control checks the foreground window and the control under the pointer again before clicking once. It returns the pointer to its previous location unless you move it. If the button is covered or the pointer moves away, the click is canceled.
+4. Check that the queued item leaves the queue and that ChatGPT responds to the follow-up during the current turn. Sense control checks whether the button remains and reports visible changes or an inconclusive result. Only ChatGPT can confirm delivery. If the item stays in the queue, a new tap is required. Sense control never clicks a second time automatically and never sends Return to Steer.
+
+**Mapping → Steer queued** has two activation methods. **Click** is the default. **AX press** requests the native macOS Accessibility action without moving the pointer. An app can acknowledge that request without acting on it. Both methods use the same queue checks.
 
 Use **Mapping** to search for `Steer`, `Square` or `□` and assign **Steer queued** to any button. **Hold Send to Steer** is off by default. You can turn it on as an additional gesture. Backspace is still available as an action. Imported profiles and custom button overrides keep their previous assignments.
 
@@ -95,6 +98,7 @@ The [bundled profile](Sources/SenseControl/ChatGPT.json) includes all 17 control
 | Dictation button names | The relevant array in `dictationLabels` |
 | Message field | `composerFields.identifiers` and `composerFields.labels` |
 | Optional hold delay | `queuedMessage.holdSendMilliseconds` from 250 to 2000, or 0 to disable |
+| Steer activation | `queuedMessage.activation` accepts `click` (default) or `press` |
 | Queued message controls | `queuedMessage.steerLabels` for the action and `queuedMessage.rowLabels` for neighboring queue buttons. `queuedMessage.steerHelp` matches queue-specific hints |
 
 The **toggle** mode taps the mapped shortcut on press and release. **hold** sends key-down on press and key-up on release. **buttons** looks for labeled dictation controls through Accessibility. ChatGPT Classic defaults to buttons because its shortcuts can differ. A custom dictation shortcut can override buttons mode. If a version exposes neither recognizable controls nor an applicable shortcut, update the profile or choose a working shortcut.
@@ -109,6 +113,6 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 
 - [ControllerCore](Sources/ControllerCore) is an independent Swift target. It uses GameController, normalizes button edges, tracks each held action, distinguishes taps from holds and computes stick velocity. It has no ChatGPT identifiers or keyboard shortcuts.
 - [Profile.swift](Sources/SenseControl/Profile.swift) and [Shortcuts.swift](Sources/SenseControl/Shortcuts.swift) validate the mapping and resolve overrides. Changes to shortcuts or button assignments only require a mapping update.
-- [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
+- [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Steer.swift](Sources/SenseControl/Steer.swift) handles button activation and queue checks. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
 
-Run `swift test` to check the controller, profiles, search, migration, shortcut resolution and dictation transitions. Tests use simulated inputs and never send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** and verify that the queued item is delivered once without sending a new draft.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution and dictation transitions. Tests use simulated inputs and never send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.

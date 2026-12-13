@@ -4,7 +4,10 @@ import UniformTypeIdentifiers
 
 enum TriggerMode: String, Codable { case toggle, hold, buttons }
 
+enum SteerActivation: String, Codable { case click, press }
+
 struct QueueMapping: Codable, Equatable {
+    var activation: SteerActivation?
     var holdSendMilliseconds: Int
     var steerLabels: [String]
     var rowLabels: [String]
@@ -148,6 +151,7 @@ extension Preferences {
         result.composerFields = profile.fields
         result.queuedMessage = profile.steering
         result.queuedMessage?.holdSendMilliseconds = holdSendMilliseconds
+        result.queuedMessage?.activation = steerActivation
         for key in PadKey.allCases { result.buttons[key.rawValue] = self[key] }
         for action in PadAction.allCases where action.usesShortcut {
             if let custom = shortcutOverrides?[action.rawValue] {

@@ -165,6 +165,7 @@ extension Preferences {
     }
     mutating func restoreDefaults() {
         bindings = [:]
+        steerActivationOverride = nil
         holdSendOverride = nil
         shortcutOverrides = nil
         sendKey = .enter

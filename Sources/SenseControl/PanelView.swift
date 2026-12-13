@@ -329,6 +329,14 @@ struct PanelView: View {
                                     .minimumScaleFactor(0.70)
                             }.buttonStyle(.link).help("Edit shortcut for " + action.name).frame(
                                 maxWidth: 88, alignment: .trailing)
+                        } else if action == .steer {
+                            Picker("Steer method", selection: $service.prefs.steerActivation) {
+                                Text("Click").tag(SteerActivation.click)
+                                Text("AX press").tag(SteerActivation.press)
+                            }.labelsHidden().frame(width: 88)
+                                .help(
+                                    "Click moves the pointer to the verified Steer button. AX press uses the Accessibility action."
+                                )
                         } else {
                             Text(detail(action)).font(.caption).foregroundStyle(.secondary)
                         }
@@ -343,7 +351,6 @@ struct PanelView: View {
         case .pointer: return "Sticks"
         case .click: return "Mouse"
         case .open: return "Hold 0.8 s"
-        case .steer: return "Queue"
         default: return "—"
         }
     }
