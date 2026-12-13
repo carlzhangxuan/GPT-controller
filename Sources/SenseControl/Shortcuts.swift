@@ -147,15 +147,10 @@ struct ChatKeymap {
             )
             .filter { !$0.isWhitespace && $0 != "+" }
         }
-        var values = [
+        let values = [
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
             aliases[action] ?? "", key == .cross ? "x" : "",
         ]
-        if action == .modelLayer {
-            for picker in [PadAction.modelPicker, .effortPicker] {
-                if let binding = self.shortcut(picker, prefs) { values += [binding.text, binding.title] }
-            }
-        }
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")
         if let shortcut, !Set(term).isDisjoint(with: shortcutSymbols),

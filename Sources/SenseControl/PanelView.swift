@@ -385,15 +385,7 @@ struct PanelView: View {
                             }
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
-                        if action == .modelLayer {
-                            Menu("Shortcuts") {
-                                ForEach([PadAction.modelPicker, .effortPicker]) { picker in
-                                    let chord = picker == .modelPicker ? "↑↓ Models" : "←→ Effort"
-                                    let name = service.keymap.shortcut(picker, prefs)?.title ?? "Set key"
-                                    Button(chord + "   " + name) { service.editing = picker }
-                                }
-                            }.frame(width: 88).help(modelHint ?? "Hold for model controls")
-                        } else if action.usesShortcut {
+                        if action.usesShortcut {
                             let name =
                                 action == .talk
                                 ? voiceShortcut : (service.keymap.shortcut(action, prefs)?.title ?? "Set key")
@@ -427,6 +419,7 @@ struct PanelView: View {
     }
     private func detail(_ action: PadAction) -> String {
         switch action {
+        case .modelLayer: return "Menu click"
         case .pointer: return "Sticks"
         case .click: return "Mouse"
         case .open: return "Hold 0.8 s"
@@ -442,7 +435,7 @@ struct PanelView: View {
     }
     private var modelHint: String? {
         guard let key = prefs.key(.modelLayer) else { return nil }
-        return "Tap \(key) for models  ·  Hold + ↑↓ Models  ·  ←→ Effort"
+        return "Press \(key) for models  ·  Navigate with ↑ ↓ ← →"
     }
 
     private var applicationOptions: some View {

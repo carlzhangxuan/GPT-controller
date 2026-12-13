@@ -204,10 +204,7 @@ final class Service: ObservableObject {
         }
         guard !action.isMeet else { return }
         if !down {
-            if action == .modelLayer {
-                if prefs.enabled && editing == nil && phase == .idle { models?.releaseModifier(key) }
-                if models?.ownsSelection != true { endModels() }
-            }
+            if action == .modelLayer && models?.ownsSelection != true { endModels() }
             if action == .send { resolveSend(sendPress.release(key, now: now)) }
             if action == .talk { release(key) }
             if action == .open { summon?.cancel() }
@@ -217,7 +214,6 @@ final class Service: ObservableObject {
             }
             return
         }
-        models?.consumeTap()
         guard prefs.enabled, editing == nil else { return }
         if phase == .idle && handleModelInput(key, action: action) { return }
         guard action != .none else { return }
@@ -274,7 +270,7 @@ final class Service: ObservableObject {
             if models == nil { models = modelWindow() }
             if keys.count == 1 {
                 if let models {
-                    models.pressModifier(key)
+                    models.pressModifier()
                 } else {
                     status = "Focus the main ChatGPT window for model controls."
                 }
@@ -344,7 +340,7 @@ final class Service: ObservableObject {
                 status = "Focus ChatGPT before holding the model button."
                 return true
             }
-            models.navigate(direction, modifier: held)
+            models.navigate(direction)
             return true
         }
         if (held || selecting) && (action == .send || action == .cancel) {

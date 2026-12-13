@@ -14,7 +14,8 @@ struct ChatControls<Node: Hashable> {
         func matches(_ labels: [String]) -> Bool {
             names.contains { name in
                 let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                return !trimmed.isEmpty && labels.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+                return !trimmed.isEmpty
+                    && labels.contains { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
             }
         }
 
@@ -79,7 +80,9 @@ struct ChatControls<Node: Hashable> {
             if markers.contains(where: { item.grouped(with: $0, sameLine: true) }) { return true }
             // A text-labelled Steer button above the editor is distinct from its
             // bottom-right submit icon even if all other row actions are hidden.
-            guard let rect = item.frame, let fieldFrame, !rect.isEmpty, !fieldFrame.isEmpty else { return false }
+            guard let rect = item.frame, let fieldFrame, !rect.isEmpty, !fieldFrame.isEmpty else {
+                return false
+            }
             return rect.midY < fieldFrame.minY && fieldFrame.minY - rect.midY <= 340
                 && rect.midX >= fieldFrame.minX - 90 && rect.midX <= fieldFrame.maxX + 160
         }
@@ -94,7 +97,7 @@ extension Composer {
 
     // Search outward from the focused element, then from the bottom of the window.
     // Use global AX coordinates only to compare controls, never to click a guessed point.
-    func controls(queue: Bool) -> Controls {
+    func controls(queue: Bool, includeModels: Bool = false) -> Controls {
         var result = Controls(profile: profile)
         guard hasOriginalWindow, let window else { return result }
         let focus = Self.element(root, kAXFocusedUIElementAttribute)
@@ -115,10 +118,28 @@ extension Composer {
                 var item = Controls.Control(
                     node: node, names: strings([kAXDescriptionAttribute, kAXTitleAttribute]))
                 let cardControl = !queue && item.matchesCardLabel(cardLabels)
-                guard item.matches(names) || cardControl else { return }
+                if includeModels {
+                    item.help = Self.read(node, kAXHelpAttribute) as? String ?? ""
+                    if !item.isModelButton && !item.matches(names) {
+                        if let value = Self.read(node, kAXValueAttribute) as? String {
+                            item.names.append(value)
+                        }
+                        if let children = Self.read(node, kAXChildrenAttribute) as? [AXUIElement] {
+                            for child in children.prefix(6)
+                            where Self.read(child, kAXRoleAttribute) as? String == kAXStaticTextRole {
+                                if let text = Self.read(child, kAXValueAttribute) as? String {
+                                    item.names.append(text)
+                                }
+                            }
+                        }
+                    }
+                }
+                guard item.matches(names) || cardControl || (includeModels && item.isModelButton) else {
+                    return
+                }
                 item.ancestors = path
                 item.frame = Self.controlFrame(node)
-                if cardControl || (queue && item.matches(profile.steering.steerLabels)) {
+                if includeModels || cardControl || (queue && item.matches(profile.steering.steerLabels)) {
                     item.enabled = Self.read(node, kAXEnabledAttribute) as? Bool != false
                     item.help = Self.read(node, kAXHelpAttribute) as? String ?? ""
                 }
@@ -141,7 +162,9 @@ extension Composer {
                 result.fields.append(item)
                 return
             }
-            if role == kAXStaticTextRole || role == kAXImageRole || role == "AXLink" || role == kAXToolbarRole {
+            if role == kAXStaticTextRole || role == kAXImageRole || role == "AXLink"
+                || (!includeModels && role == kAXToolbarRole)
+            {
                 return
             }
             guard let children = Self.read(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
@@ -152,10 +175,12 @@ extension Composer {
         }
         if var current = focus {
             for _ in 0..<10 {
-                guard !done, let parent = Self.element(current, kAXParentAttribute), !CFEqual(parent, root) else {
+                guard !done, let parent = Self.element(current, kAXParentAttribute), !CFEqual(parent, root)
+                else {
                     break
                 }
                 scan(parent, [])
+                if includeModels && result.modelButton != nil { break }
                 if CFEqual(parent, window)
                     || (queue ? result.queuedAction != nil : result.question?.action != nil)
                 {
@@ -164,7 +189,13 @@ extension Composer {
                 current = parent
             }
         }
-        if !done && (queue ? result.queuedAction == nil : result.question?.action == nil) { scan(window, []) }
+        if !done
+            && (includeModels
+                ? result.modelButton == nil
+                : (queue ? result.queuedAction == nil : result.question?.action == nil))
+        {
+            scan(window, [])
+        }
         return result
     }
 

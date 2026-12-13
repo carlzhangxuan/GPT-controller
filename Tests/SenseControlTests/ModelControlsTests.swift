@@ -7,34 +7,31 @@ import XCTest
 final class ModelControlsTests: XCTestCase {
     private final class Window: PickerWindow {
         var valid = true
-        var preferFullList = true
-        var listAvailable = true
-        var modelListVisible = false
-        var keyboardOnly = false
-        var directAvailable = true
+        var menuVisible = false
+        func openComposerMenu() -> Bool {
+            events.append("composer")
+            menuVisible = canOpen
+            return canOpen
+        }
         var canConfirm = true
         var canOpen = true
         var events = [String]()
         var jobs = [() -> Void]()
         func open(_ picker: PadAction) -> Bool {
             events.append(picker.rawValue)
-            modelListVisible = canOpen && picker == .modelPicker && directAvailable
+            menuVisible = canOpen
             return canOpen
         }
         func move(_ key: Int) -> Bool {
             events.append(Shortcut.names[CGKeyCode(key)]!)
             return true
         }
-        func revealModelList(keyboard: Bool) {
-            events.append(keyboard ? "space" : "list")
-            modelListVisible = listAvailable && (!keyboardOnly || keyboard)
-        }
         func confirm() -> Bool {
             events.append("confirm")
             return canConfirm
         }
         func dismiss() {
-            modelListVisible = false
+            menuVisible = false
             events.append("dismiss")
         }
         func make() -> ModelControls {
@@ -52,10 +49,9 @@ final class ModelControlsTests: XCTestCase {
             (.up, .up, kVK_UpArrow, .modelPicker), (.down, .down, kVK_DownArrow, .modelPicker),
             (.left, .left, kVK_LeftArrow, .effortPicker), (.right, .right, kVK_RightArrow, .effortPicker),
         ]
-        for (key, action, code, picker) in directions {
+        for (key, action, code, _) in directions {
             XCTAssertEqual(prefs[key], action)
             XCTAssertEqual(ChatKeymap().shortcut(action, prefs), Shortcut(KeyStroke(code)))
-            XCTAssertEqual(ModelDirection(key)?.picker, picker)
             XCTAssertEqual(ModelDirection(key)?.code, code)
         }
         XCTAssertNil(ModelDirection(.l2))
@@ -66,158 +62,132 @@ final class ModelControlsTests: XCTestCase {
         XCTAssertEqual(prefs[.l3], .pointer)
     }
 
-    func testSoloTapOpensOnceOnReleaseWithoutMovingOrConfirming() {
+    func testPressImmediatelyRequestsComposerClickAndNoDirection() {
         let target = Window()
         let session = target.make()
-        session.pressModifier(.l2)
-        session.releaseModifier(.r2)
-        XCTAssertTrue(target.events.isEmpty)
-        session.releaseModifier(.l2)
-        session.releaseModifier(.l2)
+        session.pressModifier()
+        XCTAssertEqual(target.events, ["composer"])
+        session.pressModifier()
         target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list"])
+        session.pressModifier()
+        XCTAssertEqual(target.events, ["composer"])
         XCTAssertTrue(session.ownsSelection)
-        session.navigate(ModelDirection(.down)!, modifier: false)
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "↓"])
     }
 
-    func testChordDoesNotReopenOnRelease() {
-        for key in [PadKey.left, .right, .up, .down] {
+    func testQueuedDirectionsDoNotSwitchMenus() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        for key in [PadKey.left, .right, .up, .down] { session.navigate(ModelDirection(key)!) }
+        session.confirm()
+        session.confirm()
+        XCTAssertEqual(target.events, ["composer"])
+        target.flush()
+        XCTAssertEqual(target.events, ["composer", "←", "→", "↑", "↓", "confirm"])
+        XCTAssertFalse(session.ownsSelection)
+    }
+
+    func testDelayedMenu() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        target.menuVisible = false
+        session.navigate(ModelDirection(.up)!)
+        target.jobs.removeFirst()()
+        XCTAssertEqual(target.events, ["composer"])
+        target.menuVisible = true
+        target.flush()
+        XCTAssertEqual(target.events, ["composer", "↑"])
+    }
+
+    func testNoMenuNeverMovesOrConfirms() {
+        for canOpen in [true, false] {
             let target = Window()
             let session = target.make()
-            session.pressModifier(.l2)
-            session.navigate(ModelDirection(key)!, modifier: true)
-            session.releaseModifier(.l2)
+            target.canOpen = canOpen
+            session.pressModifier()
+            target.menuVisible = false
+            session.navigate(ModelDirection(.up)!)
+            session.confirm()
             target.flush()
-            let expected = key == .up || key == .down ? ["effortPicker", "list"] : ["effortPicker"]
-            XCTAssertEqual(target.events, expected + [key.name])
+            session.confirm()
+            XCTAssertEqual(target.events, ["composer"])
+            XCTAssertTrue(session.ownsSelection)
         }
     }
 
-    func testInterruptedTapDoesNotOpenAnUnrelatedMenu() {
+    func testAlreadyClosedMenuCannotConfirmOrSend() {
         let target = Window()
         let session = target.make()
-        session.pressModifier(.r1)
-        session.consumeTap()
-        session.releaseModifier(.r1)
-        session.pressModifier(.l2)
-        session.cancel()
-        session.releaseModifier(.l2)
-        session.pressModifier(.l2)
-        target.valid = false
-        session.releaseModifier(.l2)
+        session.pressModifier()
         target.flush()
-        XCTAssertTrue(target.events.isEmpty)
-        XCTAssertFalse(session.ownsSelection)
-    }
-
-    func testAPlainDirectionDoesNotStartPickerAndRepeatedEdgesKeepOrder() {
-        let target = Window()
-        let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: false)
-        XCTAssertTrue(target.events.isEmpty)
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.navigate(ModelDirection(.down)!, modifier: false)
+        target.menuVisible = false
         session.confirm()
-        session.confirm()
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "↓", "↑", "↓", "confirm"])
-        XCTAssertFalse(session.ownsSelection)
-    }
-
-    func testLeftAndRightAdjustAndSwitchingAxisDoesNotRepeatShortcut() {
-        let target = Window()
-        let session = target.make()
-        for key in [PadKey.left, .right, .up, .down, .right] {
-            session.navigate(ModelDirection(key)!, modifier: true)
-        }
-        target.flush()
-        XCTAssertEqual(
-            target.events, ["effortPicker", "←", "→", "list", "↑", "↓", "dismiss", "effortPicker", "→"])
-        session.cancel(dismiss: true)
-        XCTAssertEqual(target.events.last, "dismiss")
-    }
-
-    func testRecentModelsFallbackAndExplicitModelShortcut() {
-        let target = Window()
-        target.listAvailable = false
-        let session = target.make()
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker", "↓"])
-        session.cancel()
-        target.modelListVisible = false
-        target.events = []
-        target.preferFullList = false
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        target.flush()
-        XCTAssertEqual(target.events, ["modelPicker", "↑"])
-    }
-
-    func testEffortMenuIsNotAModelListAndOnlyOneSwitchCanBeActivated() {
-        var menu = ModelMenu<Int>()
-        menu.observe(1, role: "AXMenuItem", names: ["Select model"], control: true)
-        menu.observe(2, role: "AXSlider", names: ["Power"], control: false)
-        menu.observe(3, role: "AXStaticText", names: ["Select model"], control: false)
-        XCTAssertEqual(menu.modelSwitch, 1)
-        XCTAssertFalse(menu.showsModels)
-        menu.observe(4, role: "AXButton", names: ["Select model"], control: true)
-        XCTAssertNil(menu.modelSwitch)
-        XCTAssertFalse(menu.showsModels)
-    }
-
-    func testListRequiresChoicesAndAHeadingOrMultipleModelNames() {
-        for heading in ["Select model", "Recent models"] {
-            var menu = ModelMenu<Int>()
-            menu.observe(1, role: "AXStaticText", names: [heading], control: false)
-            XCTAssertFalse(menu.showsModels)
-            menu.observe(2, role: "AXMenuItem", names: ["Default"], control: true)
-            XCTAssertTrue(menu.showsModels)
-        }
-        var menu = ModelMenu<Int>()
-        menu.observe(1, role: "AXMenuItem", names: ["GPT-A"], control: true)
-        XCTAssertFalse(menu.showsModels)
-        menu.observe(2, role: "AXMenuItem", names: ["GPT-B"], control: true)
-        XCTAssertTrue(menu.showsModels)
-    }
-
-    func testUnchangedEffortScreenRetriesBeforeSendingArrows() {
-        let target = Window()
-        target.keyboardOnly = true
-        let session = target.make()
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.confirm()
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "↓", "↑", "confirm"])
-    }
-
-    func testNoModelListMeansNoDirectionsOrConfirmationInEffortOrDraft() {
-        let target = Window()
-        target.listAvailable = false
-        target.directAvailable = false
-        let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.confirm()
-        target.flush()
-        session.confirm()
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker"])
+        XCTAssertEqual(target.events, ["composer"])
         XCTAssertTrue(session.ownsSelection)
     }
 
-    func testNoDelayedArrowsOrConfirmationAfterFocusLossOrCancellation() {
+    func testCancelAndWindowChangeDiscardPendingDirections() {
         for loseFocus in [true, false] {
             let target = Window()
             let session = target.make()
-            session.navigate(ModelDirection(.up)!, modifier: true)
+            session.pressModifier()
+            session.navigate(ModelDirection(.up)!)
             session.confirm()
             if loseFocus { target.valid = false } else { session.cancel() }
             target.flush()
-            XCTAssertEqual(target.events, ["effortPicker"])
+            XCTAssertEqual(target.events, ["composer"])
             XCTAssertFalse(session.ownsSelection)
+        }
+    }
+
+    func testDirectionsOutsideGestureDoNotOpen() {
+        let target = Window()
+        let session = target.make()
+        session.navigate(ModelDirection(.up)!)
+        XCTAssertTrue(target.events.isEmpty)
+    }
+
+    func testExplicitShortcutsRemainSeparateActions() {
+        for picker in [PadAction.effortPicker, .modelPicker] {
+            let target = Window()
+            let session = target.make()
+            session.select(picker)
+            target.flush()
+            session.cancel(dismiss: true)
+            XCTAssertEqual(target.events, [picker.rawValue, "dismiss"])
+        }
+    }
+
+    func testModelNameAndStrengthBesideDictate() {
+        var controls = ChatControls<Int>(profile: .builtIn)
+        let mic = CGRect(x: 800, y: 800, width: 30, height: 30)
+        let rect = CGRect(x: 600, y: 801, width: 105, height: 30)
+        controls.buttons = [
+            .init(node: 1, names: ["Dictate"], frame: mic),
+            .init(node: 2, names: ["GPT-5.4 High"], frame: rect),
+            .init(node: 3, names: ["GPT-5.4"], frame: rect.offsetBy(dx: 0, dy: -100)),
+            .init(node: 4, names: ["Send"], frame: rect),
+        ]
+        XCTAssertEqual(controls.modelButton?.node, 2)
+        controls.buttons.append(.init(node: 5, names: ["Select model"], frame: rect))
+        XCTAssertNil(controls.modelButton)
+        controls.buttons[1].enabled = false
+        XCTAssertEqual(controls.modelButton?.node, 5)
+    }
+
+    func testModelButtonRequiresEditorOrMicAndExcludesUnrelatedActions() {
+        var controls = ChatControls<Int>(profile: .builtIn)
+        let rect = CGRect(x: 200, y: 200, width: 120, height: 28)
+        controls.buttons = [.init(node: 1, names: ["GPT-5"], frame: rect)]
+        XCTAssertNil(controls.modelButton)
+        controls.fields = [
+            .init(node: 2, names: ["Ask ChatGPT"], frame: CGRect(x: 100, y: 150, width: 500, height: 50))
+        ]
+        XCTAssertEqual(controls.modelButton?.node, 1)
+        for name in ["Send", "Dictate", "Steer", "GPT-5 Send", "Select effort", "Auto"] {
+            controls.buttons[0].names = [name]
+            XCTAssertNil(controls.modelButton)
         }
     }
 
@@ -225,7 +195,7 @@ final class ModelControlsTests: XCTestCase {
         let target = Window()
         target.canConfirm = false
         let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: true)
+        session.pressModifier()
         session.confirm()
         target.flush()
         XCTAssertTrue(session.ownsSelection)
@@ -241,7 +211,7 @@ final class ModelControlsTests: XCTestCase {
         let target = Window()
         target.canOpen = false
         let session = target.make()
-        session.navigate(ModelDirection(.left)!, modifier: true)
+        session.select(.effortPicker)
         target.flush()
         XCTAssertEqual(target.events, ["effortPicker"])
         XCTAssertFalse(session.ownsSelection)
