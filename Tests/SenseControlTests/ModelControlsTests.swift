@@ -7,34 +7,32 @@ import XCTest
 final class ModelControlsTests: XCTestCase {
     private final class Window: PickerWindow {
         var valid = true
-        var preferFullList = true
-        var listAvailable = true
-        var modelListVisible = false
-        var keyboardOnly = false
-        var directAvailable = true
+        var screen: ModelScreen?
+        var expands = true
+        func expandModels() -> Bool {
+            events.append("expand")
+            if expands { screen = .models }
+            return true
+        }
         var canConfirm = true
         var canOpen = true
         var events = [String]()
         var jobs = [() -> Void]()
         func open(_ picker: PadAction) -> Bool {
             events.append(picker.rawValue)
-            modelListVisible = canOpen && picker == .modelPicker && directAvailable
+            screen = canOpen ? (picker == .modelPicker ? .models : .effort) : nil
             return canOpen
         }
         func move(_ key: Int) -> Bool {
             events.append(Shortcut.names[CGKeyCode(key)]!)
             return true
         }
-        func revealModelList(keyboard: Bool) {
-            events.append(keyboard ? "space" : "list")
-            modelListVisible = listAvailable && (!keyboardOnly || keyboard)
-        }
         func confirm() -> Bool {
             events.append("confirm")
             return canConfirm
         }
         func dismiss() {
-            modelListVisible = false
+            screen = nil
             events.append("dismiss")
         }
         func make() -> ModelControls {
@@ -52,10 +50,9 @@ final class ModelControlsTests: XCTestCase {
             (.up, .up, kVK_UpArrow, .modelPicker), (.down, .down, kVK_DownArrow, .modelPicker),
             (.left, .left, kVK_LeftArrow, .effortPicker), (.right, .right, kVK_RightArrow, .effortPicker),
         ]
-        for (key, action, code, picker) in directions {
+        for (key, action, code, _) in directions {
             XCTAssertEqual(prefs[key], action)
             XCTAssertEqual(ChatKeymap().shortcut(action, prefs), Shortcut(KeyStroke(code)))
-            XCTAssertEqual(ModelDirection(key)?.picker, picker)
             XCTAssertEqual(ModelDirection(key)?.code, code)
         }
         XCTAssertNil(ModelDirection(.l2))
@@ -66,107 +63,125 @@ final class ModelControlsTests: XCTestCase {
         XCTAssertEqual(prefs[.l3], .pointer)
     }
 
-    func testAPlainDirectionDoesNotStartPickerAndRepeatedEdgesKeepOrder() {
+    func testPressImmediatelyShowsEffortWithoutMoving() {
         let target = Window()
         let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: false)
-        XCTAssertTrue(target.events.isEmpty)
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.navigate(ModelDirection(.down)!, modifier: false)
-        session.confirm()
-        session.confirm()
+        session.pressModifier()
+        XCTAssertEqual(target.events, ["effortPicker"])
+        session.pressModifier()
         target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "↓", "↑", "↓", "confirm"])
-        XCTAssertFalse(session.ownsSelection)
-    }
-
-    func testLeftAndRightAdjustAndSwitchingAxisDoesNotRepeatShortcut() {
-        let target = Window()
-        let session = target.make()
-        for key in [PadKey.left, .right, .up, .down, .right] {
-            session.navigate(ModelDirection(key)!, modifier: true)
-        }
-        target.flush()
-        XCTAssertEqual(
-            target.events, ["effortPicker", "←", "→", "list", "↑", "↓", "dismiss", "effortPicker", "→"])
-        session.cancel(dismiss: true)
-        XCTAssertEqual(target.events.last, "dismiss")
-    }
-
-    func testRecentModelsFallbackAndExplicitModelShortcut() {
-        let target = Window()
-        target.listAvailable = false
-        let session = target.make()
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker", "↓"])
-        session.cancel()
-        target.modelListVisible = false
-        target.events = []
-        target.preferFullList = false
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        target.flush()
-        XCTAssertEqual(target.events, ["modelPicker", "↑"])
-    }
-
-    func testEffortMenuIsNotAModelListAndOnlyOneSwitchCanBeActivated() {
-        var menu = ModelMenu<Int>()
-        menu.observe(1, role: "AXMenuItem", names: ["Select model"], control: true)
-        menu.observe(2, role: "AXSlider", names: ["Power"], control: false)
-        menu.observe(3, role: "AXStaticText", names: ["Select model"], control: false)
-        XCTAssertEqual(menu.modelSwitch, 1)
-        XCTAssertFalse(menu.showsModels)
-        menu.observe(4, role: "AXButton", names: ["Select model"], control: true)
-        XCTAssertNil(menu.modelSwitch)
-        XCTAssertFalse(menu.showsModels)
-    }
-
-    func testListRequiresChoicesAndAHeadingOrMultipleModelNames() {
-        for heading in ["Select model", "Recent models"] {
-            var menu = ModelMenu<Int>()
-            menu.observe(1, role: "AXStaticText", names: [heading], control: false)
-            XCTAssertFalse(menu.showsModels)
-            menu.observe(2, role: "AXMenuItem", names: ["Default"], control: true)
-            XCTAssertTrue(menu.showsModels)
-        }
-        var menu = ModelMenu<Int>()
-        menu.observe(1, role: "AXMenuItem", names: ["GPT-A"], control: true)
-        XCTAssertFalse(menu.showsModels)
-        menu.observe(2, role: "AXMenuItem", names: ["GPT-B"], control: true)
-        XCTAssertTrue(menu.showsModels)
-    }
-
-    func testUnchangedEffortScreenRetriesBeforeSendingArrows() {
-        let target = Window()
-        target.keyboardOnly = true
-        let session = target.make()
-        session.navigate(ModelDirection(.down)!, modifier: true)
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.confirm()
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "↓", "↑", "confirm"])
-    }
-
-    func testNoModelListMeansNoDirectionsOrConfirmationInEffortOrDraft() {
-        let target = Window()
-        target.listAvailable = false
-        target.directAvailable = false
-        let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: true)
-        session.confirm()
-        target.flush()
-        session.confirm()
-        target.flush()
-        XCTAssertEqual(target.events, ["effortPicker", "list", "space", "dismiss", "modelPicker"])
+        session.pressModifier()
+        XCTAssertEqual(target.events, ["effortPicker"])
         XCTAssertTrue(session.ownsSelection)
     }
 
-    func testNoDelayedArrowsOrConfirmationAfterFocusLossOrCancellation() {
+    func testOnlyFirstUpOpensListAndSubsequentKeysNavigate() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        for key in [PadKey.left, .right, .up, .down, .up, .right] { session.navigate(ModelDirection(key)!) }
+        session.confirm()
+        session.confirm()
+        XCTAssertEqual(target.events, ["effortPicker"])
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "←", "→", "expand", "↓", "↑", "→", "confirm"])
+        XCTAssertFalse(session.ownsSelection)
+    }
+
+    func testStickAndPadInterleaveWhileEffortPanelOpens() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        session.moveStick(Stick(x: -0.8))
+        session.moveStick(Stick(x: -1))
+        session.navigate(ModelDirection(.right)!)
+        session.moveStick(Stick(x: -0.4))
+        session.moveStick(Stick(x: -0.7))
+        session.moveStick(Stick(x: 0.1))
+        session.moveStick(Stick(x: 1))
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "←", "→", "→"])
+    }
+
+    func testStickNeedsCenterAndIgnoresDriftAndVerticalInput() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier(stick: Stick(x: 1))
+        target.flush()
+        session.moveStick(Stick(x: 0.9))
+        session.moveStick(Stick())
+        session.moveStick(Stick(x: 0.45))
+        session.moveStick(Stick(x: 0.62, y: 0.77))
+        XCTAssertEqual(target.events, ["effortPicker"])
+        session.moveStick(Stick(x: -0.9))
+        XCTAssertEqual(target.events, ["effortPicker", "←"])
+    }
+
+    func testStickCannotLeakIntoModelListOrAfterCancel() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        session.navigate(ModelDirection(.up)!)
+        session.moveStick(Stick(x: 1))
+        target.flush()
+        session.moveStick(Stick())
+        session.moveStick(Stick(x: -1))
+        session.navigate(ModelDirection(.down)!)
+        session.confirm()
+        target.flush()
+        session.pressModifier()
+        session.moveStick(Stick(x: 1))
+        session.cancel()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "expand", "↓", "confirm", "effortPicker"])
+    }
+
+    func testDelayedMenu() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        target.screen = nil
+        session.navigate(ModelDirection(.up)!)
+        target.jobs.removeFirst()()
+        XCTAssertEqual(target.events, ["effortPicker"])
+        target.screen = .effort
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "expand"])
+    }
+
+    func testNoMenuNeverMovesOrConfirms() {
+        for canOpen in [true, false] {
+            let target = Window()
+            let session = target.make()
+            target.canOpen = canOpen
+            session.pressModifier()
+            target.screen = nil
+            session.navigate(ModelDirection(.up)!)
+            session.confirm()
+            target.flush()
+            session.confirm()
+            XCTAssertEqual(target.events, ["effortPicker"])
+            XCTAssertTrue(session.ownsSelection)
+        }
+    }
+
+    func testAlreadyClosedMenuCannotConfirmOrSend() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        target.flush()
+        target.screen = nil
+        session.confirm()
+        XCTAssertEqual(target.events, ["effortPicker"])
+        XCTAssertTrue(session.ownsSelection)
+    }
+
+    func testCancelAndWindowChangeDiscardPendingDirections() {
         for loseFocus in [true, false] {
             let target = Window()
             let session = target.make()
-            session.navigate(ModelDirection(.up)!, modifier: true)
+            session.pressModifier()
+            session.navigate(ModelDirection(.up)!)
             session.confirm()
             if loseFocus { target.valid = false } else { session.cancel() }
             target.flush()
@@ -175,11 +190,65 @@ final class ModelControlsTests: XCTestCase {
         }
     }
 
+    func testDirectionsOutsideGestureDoNotOpen() {
+        let target = Window()
+        let session = target.make()
+        session.navigate(ModelDirection(.up)!)
+        XCTAssertTrue(target.events.isEmpty)
+    }
+
+    func testExplicitShortcutsRemainSeparateActions() {
+        for picker in [PadAction.effortPicker, .modelPicker] {
+            let target = Window()
+            let session = target.make()
+            session.select(picker)
+            target.flush()
+            session.cancel(dismiss: true)
+            XCTAssertEqual(target.events, [picker.rawValue, "dismiss"])
+        }
+    }
+
+    func testEffortAndFullListFromComposer() {
+        var menu = ModelMenu<Int>()
+        menu.observe(1, role: "AXSlider", labels: ["Power"], control: false)
+        menu.observe(2, role: "AXMenuItem", labels: ["High GPT-6.3 Astra"], control: true)
+        XCTAssertEqual(menu.screen, .effort)
+        XCTAssertEqual(menu.modelSwitch, 2)
+        var list = ModelMenu<Int>()
+        list.observe(3, role: "AXStaticText", labels: ["Select model"], control: false)
+        list.observe(4, role: "AXMenuItem", labels: ["GPT-6.3 Astra"], control: true)
+        XCTAssertEqual(list.screen, .models)
+        XCTAssertNil(list.modelSwitch)
+    }
+
+    func testSlowOrFailedExpansionCannotActivateEffortButtons() {
+        let target = Window()
+        let session = target.make()
+        target.expands = false
+        session.pressModifier()
+        session.navigate(ModelDirection(.up)!)
+        session.navigate(ModelDirection(.down)!)
+        session.confirm()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker", "expand"])
+        XCTAssertTrue(session.ownsSelection)
+    }
+
+    func testEffortNeverConfirmsAsModel() {
+        let target = Window()
+        let session = target.make()
+        session.pressModifier()
+        session.confirm()
+        target.flush()
+        XCTAssertEqual(target.events, ["effortPicker"])
+    }
+
     func testFailedConfirmationDoesNotFallBackToSend() {
         let target = Window()
         target.canConfirm = false
         let session = target.make()
-        session.navigate(ModelDirection(.up)!, modifier: true)
+        session.pressModifier()
+        session.navigate(ModelDirection(.up)!)
         session.confirm()
         target.flush()
         XCTAssertTrue(session.ownsSelection)
@@ -195,7 +264,7 @@ final class ModelControlsTests: XCTestCase {
         let target = Window()
         target.canOpen = false
         let session = target.make()
-        session.navigate(ModelDirection(.left)!, modifier: true)
+        session.select(.effortPicker)
         target.flush()
         XCTAssertEqual(target.events, ["effortPicker"])
         XCTAssertFalse(session.ownsSelection)

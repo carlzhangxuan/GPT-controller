@@ -146,7 +146,15 @@ final class Service: ObservableObject {
         hub.onButton = { [weak self] key, value in self?.button(key, value) }
         hub.onStick = { [weak self] isLeft, stick in
             guard let self else { return }
-            if isLeft { self.pointer.left = stick } else { self.pointer.right = stick }
+            if isLeft {
+                self.pointer.left = stick
+                if self.prefs.enabled, self.editing == nil, self.phase == .idle,
+                    self.prefs.application == .chatGPT {
+                    self.models?.moveStick(stick)
+                }
+            } else {
+                self.pointer.right = stick
+            }
             guard NSApp.isActive, self.tab == 0 else { return }
             let previous = isLeft ? self.left : self.right
             let centered = hypot(stick.x, stick.y) < 0.08
@@ -317,6 +325,13 @@ final class Service: ObservableObject {
         guard hasControlAccess() else { return }
         if action == .modelLayer {
             if models == nil { models = modelWindow() }
+            if keys.count == 1 {
+                if let models {
+                    models.pressModifier(stick: pointer.left)
+                } else {
+                    status = "Focus the main ChatGPT window for model controls."
+                }
+            }
             return
         }
         if action == .pointer {
@@ -369,6 +384,7 @@ final class Service: ObservableObject {
             pointer.stop()
             pointerKey = nil
             if models?.valid != true { endModels() }
+            if activePID == nil { status = "Focus ChatGPT before pressing the model button." }
             return false
         }
         if held && (action == .pointer || action == .click) { return true }
@@ -381,7 +397,7 @@ final class Service: ObservableObject {
                 status = "Focus ChatGPT before holding the model button."
                 return true
             }
-            models.navigate(direction, modifier: held)
+            models.navigate(direction)
             return true
         }
         if (held || selecting) && (action == .send || action == .cancel) {

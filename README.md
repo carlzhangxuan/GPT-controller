@@ -148,19 +148,21 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 
 ## Choose a model and reasoning effort
 
-Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone leaves the menu closed and the pointer still. Hold **L3** (press the left stick) for pointer controls.
+With ChatGPT in front, press **L2** to open the effort panel. Use the **left stick** or **← →** to adjust effort. Each sideways push changes one step. Center the stick to rearm it. Press **↑** once to open **Select model**. Release L2 and use the D-pad to navigate the list, then press **×** to choose or **○** to exit. Stick input stops at the model list. L2 never activates the pointer. Hold **L3** for pointer controls.
 
 | Gesture | Action |
 | --- | --- |
 | ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
-| L2 + ↑ or ↓ | Open the model list and move up or down |
-| L2 + ← or → | Open the effort controls and adjust left or right |
+| Press L2 | Show the effort panel immediately |
+| Left stick or D-pad ← → in the effort panel | Adjust reasoning effort |
+| First ↑ in the effort panel | Open Select model without moving the selection |
+| D-pad in Select model | Navigate with or without L2 |
 | × during selection | Activate the focused menu choice when it can be verified |
 | ○ during selection | Exit selection and dismiss the recognized menu |
 
 Confirm a model before switching to effort. Some controls apply immediately. Check the result in ChatGPT. If a menu is closed manually, use **○** to leave selection mode. During selection, **×** cannot send the draft. Changing profiles or leaving the ChatGPT window cancels queued directions.
 
-In **Mapping**, search for **effort**. **Model controls → Shortcuts** lets you edit both shortcuts. The built-in profile first opens **Select effort** (⌃⇧M) and looks for **Select model**. If that list is unavailable, it tries **Open recent models** (⌃⌘M). Recent entries can include a saved effort and speed. A custom model shortcut takes precedence. Supported controls and effort levels depend on the ChatGPT build and selected model.
+**Model controls** uses the configurable **Open effort** shortcut, then targets the model switch inside the popover for the first ↑. It never switches to recent models automatically. **Open models** remains a separately assignable shortcut for recent models.
 
 Imported profiles and custom L2 bindings keep their existing assignments. To opt in, assign **Model controls** to L2 or another button. Select **Hold for pointer** to keep pointer control alone. The model controls are scoped to the primary ChatGPT desktop app. They never bring it to the foreground or run in Google Meet.
 
@@ -175,8 +177,8 @@ Imported profiles and custom L2 bindings keep their existing assignments. To opt
 | △ | New line | Shift + Return |
 | L1 | Undo | ⌘Z |
 | D-pad | Navigate in ChatGPT | Arrow keys |
-| L2 + ↑ / ↓ | Choose model | Select model or recent models |
-| L2 + ← / → | Adjust reasoning effort | Effort controls |
+| Press L2 | Open effort | ⌃⇧M |
+| ↑ in effort | Choose a model | Activate the model switch |
 | L3 + left stick | Move the pointer | Mouse movement |
 | L3 + right stick | Scroll vertically | Scroll wheel |
 | L3 + R1 | Click inside ChatGPT | Left mouse button |

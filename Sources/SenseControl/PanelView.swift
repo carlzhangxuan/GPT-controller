@@ -417,13 +417,9 @@ struct PanelView: View {
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
                         if action == .modelLayer {
-                            Menu("Shortcuts") {
-                                ForEach([PadAction.modelPicker, .effortPicker]) { picker in
-                                    let chord = picker == .modelPicker ? "↑↓ Models" : "←→ Effort"
-                                    let name = service.keymap.shortcut(picker, prefs)?.title ?? "Set key"
-                                    Button(chord + "   " + name) { service.editing = picker }
-                                }
-                            }.frame(width: 88).help(modelHint ?? "Hold for model controls")
+                            Button(service.keymap.shortcut(.effortPicker, prefs)?.title ?? "Set key") {
+                                service.editing = .effortPicker
+                            }.buttonStyle(.link).help("Edit the effort panel shortcut")
                         } else if action.usesShortcut {
                             let name =
                                 action == .talk
@@ -480,7 +476,7 @@ struct PanelView: View {
     }
     private var modelHint: String? {
         guard let key = prefs.key(.modelLayer) else { return nil }
-        return "Hold \(key) in ChatGPT  ·  ↑↓ Models  ·  ←→ Effort"
+        return "\(key) · Left stick / ←→ Effort · ↑ Models · × Confirm"
     }
 
     private var applicationOptions: some View {

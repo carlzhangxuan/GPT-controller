@@ -52,7 +52,7 @@ struct ButtonPoint {
         matchingHit && mouseFree && atTarget(position) && bounds.insetBy(dx: 1, dy: 1).contains(location)
     }
 
-    private static var mouseFree: Bool {
+    static var mouseFree: Bool {
         ![CGMouseButton.left, .right, .center].contains {
             CGEventSource.buttonState(.combinedSessionState, button: $0)
         }
@@ -71,12 +71,20 @@ struct ButtonPoint {
     func hover() -> Bool { move(to: location) }
 
     func restore() {
-        guard let current = CGEvent(source: nil)?.location, atTarget(current), !atTarget(previous) else { return }
+        guard let current = CGEvent(source: nil)?.location, atTarget(current), !atTarget(previous) else {
+            return
+        }
         _ = move(to: previous)
     }
 
     func clickEvents(bounds: CGRect, position: CGPoint, matchingHit: Bool, mouseFree: Bool) -> [CGEvent] {
-        guard canClick(bounds: bounds, position: position, matchingHit: matchingHit, mouseFree: mouseFree),
+        guard canClick(bounds: bounds, position: position, matchingHit: matchingHit, mouseFree: mouseFree)
+        else { return [] }
+        return buttonEvents()
+    }
+
+    func buttonEvents() -> [CGEvent] {
+        guard
             let down = CGEvent(
                 mouseEventSource: nil, mouseType: .leftMouseDown,
                 mouseCursorPosition: location, mouseButton: .left),
@@ -142,6 +150,20 @@ extension Composer {
         return hasOriginalWindow && point.click(bounds: frame, matchingHit: matches)
     }
 
+    // Target the window directly. Unlike a hover click this must not move
+    // the system pointer, even when the controller stick is off center.
+    func clickModelButton(_ node: AXUIElement, point: ButtonPoint) -> Bool {
+        guard hasOriginalWindow, app.isActive, let bounds = Self.controlFrame(node),
+            Self.read(node, kAXEnabledAttribute) as? Bool != false,
+            bounds.insetBy(dx: 1, dy: 1).contains(point.location),
+            hitsButton(node, at: point.location), ButtonPoint.mouseFree
+        else { return false }
+        let events = point.buttonEvents()
+        guard events.count == 2, hasOriginalWindow, app.isActive else { return false }
+        for event in events { event.postToPid(pid) }
+        return true
+    }
+
     func clickQuestionButton(_ action: Controls.Control, point: ButtonPoint) -> Bool {
         guard hasOriginalWindow, Self.read(action.node, kAXEnabledAttribute) as? Bool != false else {
             return false
@@ -159,7 +181,8 @@ extension Composer {
         var hit: AXUIElement?
         var owner: pid_t = 0
         guard
-            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+            AXUIElementCopyElementAtPosition(
+                AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
                 == .success,
             let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid
         else { return nil }
