@@ -4,6 +4,13 @@ import Foundation
 enum PadAction: String, Codable, CaseIterable, Identifiable {
     case none, talk, send, steer, cancel, lineBreak, delete, undo, redo, pointer, click, open
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
+    case meetMic, meetCamera, meetCheck, meetJoin
+    var isMeet: Bool {
+        switch self {
+        case .meetMic, .meetCamera, .meetCheck, .meetJoin: return true
+        default: return false
+        }
+    }
     var id: String { rawValue }
     var name: String {
         switch self {
@@ -29,6 +36,10 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .home: return "Start of line"
         case .end: return "End of line"
         case .newChat: return "New chat"
+        case .meetMic: return "Toggle mic"
+        case .meetCamera: return "Toggle camera"
+        case .meetCheck: return "Check mic"
+        case .meetJoin: return "Join meeting"
         }
     }
 }
@@ -39,6 +50,15 @@ enum SendKey: String, Codable, CaseIterable {
     case control = "⌃ Return"
 }
 struct Preferences: Equatable, Codable {
+    // Missing selection means a pre-1.6 installation. Its original ChatGPT
+    // fields keep their existing coding keys and never become Meet overrides.
+    private var selectedApplication: ApplicationProfile?
+    var application: ApplicationProfile {
+        get { selectedApplication ?? .chatGPT }
+        set { selectedApplication = newValue }
+    }
+    var importedMeet: MeetMapping?
+    var meetBindings: [String: PadAction]?
     var importedProfile: MappingProfile?
     var profile: MappingProfile { importedProfile ?? .builtIn }
     var apps: [String] { [profile.primaryBundle, profile.classicBundle] }
@@ -69,14 +89,30 @@ struct Preferences: Equatable, Codable {
     var invertScroll = false
     var bindings: [String: PadAction] = [:]
     subscript(_ key: PadKey) -> PadAction {
-        get { bindings[key.rawValue] ?? profile.buttons[key.rawValue] ?? .none }
-        set { bindings[key.rawValue] = newValue }
+        get {
+            let action: PadAction
+            switch application {
+            case .chatGPT: action = bindings[key.rawValue] ?? profile.buttons[key.rawValue] ?? .none
+            case .googleMeet:
+                action = meetBindings?[key.rawValue] ?? meetProfile.buttons[key.rawValue] ?? .none
+            }
+            return application.accepts(action) ? action : .none
+        }
+        set {
+            guard application.accepts(newValue) else { return }
+            switch application {
+            case .chatGPT: bindings[key.rawValue] = newValue
+            case .googleMeet:
+                if meetBindings == nil { meetBindings = [:] }
+                meetBindings?[key.rawValue] = newValue
+            }
+        }
     }
     func key(_ action: PadAction) -> String? {
         PadKey.allCases.first { self[$0] == action }?.name
     }
     func permits(_ bundle: String?) -> Bool {
-        guard enabled, let bundle, apps.contains(bundle) else { return false }
+        guard application == .chatGPT, enabled, let bundle, apps.contains(bundle) else { return false }
         return allowBoth || openApp == bundle
     }
     static let storeKey = "SenseControl.Preferences.v1"
@@ -87,7 +123,9 @@ struct Preferences: Equatable, Codable {
         return value
     }
     func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.storeKey) }
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.storeKey)
+        }
     }
 }
 

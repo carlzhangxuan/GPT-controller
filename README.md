@@ -1,12 +1,12 @@
 # Sense control
 
-Control ChatGPT’s built-in dictation with a DualSense on macOS. Hold **R2** to start dictating, release to finish, then tap **×** to send the draft after you review it. If ChatGPT queues the message, tap **□** to **Steer** it into the current reply. A Swift menu bar app handles the controller. A [JSON profile](Sources/SenseControl/ChatGPT.json) maps its buttons to ChatGPT commands.
+Use a DualSense with ChatGPT or the Google Meet preview in Chrome on macOS. Choose **Overview → Application** to switch profiles. The button guide, Mapping page, app options and Open button follow your selection. Sense control remembers the last application and saves each profile’s button changes separately.
 
-![Overview with the default voice trigger and an example microphone level check](Assets/Overview.png)
+![Google Meet selected in Overview](Assets/MeetOverview.png)
 
 ## Build and run
 
-You need macOS 14 or later, Xcode 15 or later with its command-line tools, and a ChatGPT desktop app. The Swift package uses Apple frameworks and has no external dependencies.
+You need macOS 14 or later, Xcode 15 or later with its command-line tools, and either the ChatGPT desktop app or Google Chrome. The Swift package uses Apple frameworks and has no external dependencies.
 
 ```sh
 git clone https://github.com/carlzhangxuan/GPT-controller.git
@@ -21,11 +21,39 @@ The build script signs the app locally. Set `CODE_SIGN_IDENTITY` to use your own
 ## First use
 
 1. Connect your controller using a USB data cable. For Bluetooth, unplug it and turn it off, then hold **Create + PS** until the lights flash. Select **DualSense Wireless Controller** in System Settings → Bluetooth. [Apple’s pairing guide](https://support.apple.com/en-us/111100) shows the buttons.
-2. In Sense control → **Overview**, confirm that the controller is connected and enable **Accessibility** using **Open Settings**. Controller presses only update the status line if access is missing. They never open a permission prompt. This lets the app operate the ChatGPT controls and post keyboard and pointer events.
-3. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
-4. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
+2. In Sense control → **Overview**, confirm that the controller is connected and enable **Accessibility** using **Open Settings**. Controller presses only update the status line if access is missing. They never open a permission prompt. This lets the app operate controls in the selected application.
+3. Pick **ChatGPT** or **Google Meet** in **Overview → Application**. Existing installations start on ChatGPT with their previous assignments. The button beside the picker opens options for the active application. **Settings** covers all profiles, including the controller switch, Bluetooth, thumbsticks, Mac input and Accessibility.
+4. Go to **Mapping** to assign actions or search for a button. **Restore defaults** removes only the selected profile’s local overrides. The menu named after the application handles JSON import and export. Release held buttons before using a new profile.
 
-Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls or switch off **Settings → Bring ChatGPT forward from other apps**. With that option off, dictation still works from Sense control and ChatGPT. The long-press shortcut to open ChatGPT can be unassigned separately.
+Closing the window leaves Sense control running. Use the controller icon in the menu bar to reopen, pause or quit. Before gaming, pause controls.
+
+## Google Meet in Chrome
+
+Choose **Google Meet**. Open a meeting link in a regular Google Chrome window. Keep the pre-join page in the foreground. **Open Google Meet** opens the Meet home page in Chrome. It does not start a call. Chrome handles site permissions for the microphone and camera.
+
+| Button | Preview action |
+| --- | --- |
+| Tap R2 | Toggle the microphone |
+| Tap □ | Toggle the camera |
+| Tap △ | Check the mic selected in Meet. Speak and look for movement in Meet’s level bars. |
+| Hold × for one second | Activate **Join now** or **Ask to join**. Release early to cancel. |
+
+**Check mic** opens Meet’s native check or audio controls when available. Where Meet displays a meter directly, the action points you to the preview. If the mic is muted, enable it first with **R2**. This action never starts the separate Mac input test. See [Google’s preview instructions](https://support.google.com/meet/answer/10409699?hl=en).
+
+The Meet adapter looks for a standard meeting code on an HTTPS page at `meet.google.com`, a unique join or request button and a preview toggle. It rechecks the tab, room, controls and media states before joining. It skips ambiguous controls, other tabs and meetings already in progress. Page layout and localized button names can change. Check the result in Chrome. The app never grants site permissions or confirms a browser prompt.
+
+The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to the four preview actions or Unassigned. Its JSON cannot change the browser, website or join gesture.
+
+![Google Meet preview mappings](Assets/MeetMapping.png)
+
+## ChatGPT dictation
+
+![ChatGPT selected in Overview](Assets/Overview.png)
+
+1. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
+2. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
+
+3. Tap **×** to send. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
 
 ## Check your microphone
 
@@ -69,7 +97,7 @@ Sense control asks ChatGPT to focus its message field before dictation, after tr
 
 With **Bring ChatGPT forward from other apps** enabled, □ can restore a running ChatGPT window. For up to a minute after a completed dictation, Send can return to the same ChatGPT window. Turn this off while gaming. Steer is for the primary ChatGPT desktop app.
 
-## Default mapping
+## Default ChatGPT mapping
 
 | Controller | Action | Default Mac input |
 | --- | --- | --- |
@@ -97,11 +125,11 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 - **Match the dictation command** to ChatGPT’s **Toggle composer inline dictation** shortcut. A live voice conversation, meeting recording and a combined transcription-and-send command have different behavior. Keep the send shortcut separate.
 - **Resolve conflicts** using the priority order of manual override, detected shortcut, then profile default. **Use automatic** removes one manual override. **Restore defaults** clears local button and shortcut overrides while keeping the selected profile. These settings do not modify ChatGPT.
 
-## Update a profile without rebuilding
+## Update the ChatGPT profile without rebuilding
 
-Use **Mapping → Profile → Export JSON**, edit the exported file, then choose **Import JSON**. The app validates the file and applies a snapshot immediately. Import the file again to pick up subsequent edits. Local overrides stay in place during import. **Use built-in profile** returns to the bundled defaults. Only import profiles you trust. They can change the keyboard actions sent to ChatGPT.
+Use **Mapping → ChatGPT → Export JSON**, edit the exported file, then choose **Import JSON**. The app validates the file and applies a snapshot immediately. Import the file again to pick up subsequent edits. Local overrides stay in place during import. **Use built-in profile** returns to the bundled defaults. Only import profiles you trust. They can change the keyboard actions sent to ChatGPT.
 
-The [bundled profile](Sources/SenseControl/ChatGPT.json) includes all 17 controller bindings, Mac shortcuts, target app identifiers, command IDs and English button labels. Older profiles inherit missing field names and queue metadata while keeping existing button bindings. Keep the full document when editing it. These excerpts illustrate the fields to change.
+The [bundled ChatGPT profile](Sources/SenseControl/ChatGPT.json) includes all 17 controller bindings, Mac shortcuts, target app identifiers, command IDs and English button labels. Older profiles inherit missing field names and queue metadata while keeping existing button bindings. Keep the full document when editing it. These excerpts illustrate the fields to change.
 
 | If this changes | Edit this profile field |
 | --- | --- |
@@ -126,9 +154,12 @@ Only one controller is active at a time. A disconnect, pause or app switch inter
 
 ## Architecture
 
+- [ApplicationProfile.swift](Sources/SenseControl/ApplicationProfile.swift) defines the available apps, names, supported actions and profile import/export. The controller layer does not depend on an application.
+- [ChromeMeet.swift](Sources/SenseControl/ChromeMeet.swift) reads the foreground Chrome window through macOS Accessibility. [MeetPreview.swift](Sources/SenseControl/MeetPreview.swift) selects pre-join controls. It uses room information only during the gesture and does not store it.
+
 - [ControllerCore](Sources/ControllerCore) is an independent Swift target. It uses GameController, normalizes button edges, tracks each held action, distinguishes taps from holds and computes stick velocity. It has no ChatGPT identifiers or keyboard shortcuts.
 - [Profile.swift](Sources/SenseControl/Profile.swift) and [Shortcuts.swift](Sources/SenseControl/Shortcuts.swift) validate the mapping and resolve overrides. Changes to shortcuts or button assignments only require a mapping update.
 - [Service.swift](Sources/SenseControl/Service.swift) coordinates application focus and press ownership. [Composer.swift](Sources/SenseControl/Composer.swift) handles native dictation. [ChatControls.swift](Sources/SenseControl/ChatControls.swift) identifies the message field and queued actions. [Question.swift](Sources/SenseControl/Question.swift) associates answer fields with question controls. [Steer.swift](Sources/SenseControl/Steer.swift) handles button activation and queue checks. [Output.swift](Sources/SenseControl/Output.swift) handles macOS input events.
 - [Microphone.swift](Sources/SenseControl/Microphone.swift) observes the default Core Audio input and runs an optional, device-specific level check. [MicrophonePanel.swift](Sources/SenseControl/MicrophonePanel.swift) displays its results.
 
-Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests use simulated inputs and never open the microphone or send a message. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.
+Run `swift test` to check the controller, profiles, search, migration, shortcut resolution, dictation transitions and microphone state changes. Tests cover profile isolation, migration and simulated Meet controls. They never open a microphone, send a message or join a meeting. To test manually, verify the waveform appears while R2 is down, disappears on release, and leaves an editable, unsent draft. To check Steer, queue a follow-up in a test chat, tap **□** once and leave the mouse alone. Verify the new instruction arrives during the current reply without manually clicking Steer. A manual click invalidates the test.

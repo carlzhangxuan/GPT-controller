@@ -3,11 +3,17 @@ import ControllerCore
 import SwiftUI
 
 final class Service: ObservableObject {
-    @Published var prefs = Preferences.load() {
+    @Published var prefs: Preferences {
         didSet {
             guard prefs != oldValue else { return }
-            prefs.save()
-            resetInput()
+            savePreferences(prefs)
+            resetInput(keepHeld: true)
+            if prefs.application != oldValue.application {
+                microphone.cancel()
+                editing = nil
+                status = ""
+                loadShortcuts()
+            }
             updateIcon()
         }
     }
@@ -23,7 +29,13 @@ final class Service: ObservableObject {
     @Published var right = Stick()
     @Published var editing: PadAction?
     let microphone: MicrophoneCheck
-    init(microphone: MicrophoneCheck = MicrophoneCheck()) {
+    private let savePreferences: (Preferences) -> Void
+    init(
+        microphone: MicrophoneCheck = MicrophoneCheck(), preferences: Preferences = .load(),
+        save: @escaping (Preferences) -> Void = { $0.save() }
+    ) {
+        self.prefs = preferences
+        self.savePreferences = save
         self.microphone = microphone
     }
     var updateIcon: () -> Void = {}
@@ -33,6 +45,8 @@ final class Service: ObservableObject {
     private var pressed = PressTracker<PadAction>()
     private var composer: Composer?
     private var sendPress = TimedPress<Composer>()
+    private var joinHold = TimedPress<ChromeMeet>()
+    private var pendingJoin: PadKey?
     private var actionID = 0
     private var targetPID: pid_t?
     private var steerBlockedUntil = 0.0
@@ -40,6 +54,9 @@ final class Service: ObservableObject {
     private var draftReturnUntil = 0.0
 
     private func cancelAction() {
+        if pendingJoin != nil { status = "Join canceled." }
+        joinHold.cancel()
+        pendingJoin = nil
         actionID &+= 1
         targetPID = nil
         sendPress.cancel()
@@ -54,13 +71,14 @@ final class Service: ObservableObject {
 
     func start() {
         microphone.observe()
-        keymap = ChatKeymap.load(profile: prefs.profile)
+        loadShortcuts()
         refresh()
         pointer.validate = { [weak self] pid in self?.activePID == pid && AXIsProcessTrusted() }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(
-            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main)
-            {
+            center.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+            ) {
                 [weak self] note in
                 guard let self else { return }
                 self.pointer.stop()
@@ -108,8 +126,12 @@ final class Service: ObservableObject {
             status = ""
         }
     }
+    private func loadShortcuts() {
+        keymap = prefs.application == .chatGPT ? ChatKeymap.load(profile: prefs.profile) : ChatKeymap()
+    }
     func rescan() {
-        keymap = ChatKeymap.load(profile: prefs.profile)
+        guard prefs.application == .chatGPT else { return }
+        loadShortcuts()
         if keymap.readError {
             status = "Could not read ChatGPT shortcuts. Check Mapping."
         } else if prefs.shortcutOverrides?[PadAction.talk.rawValue] != nil {
@@ -142,12 +164,14 @@ final class Service: ObservableObject {
         }
         return app.processIdentifier
     }
-    private func resetInput() {
+    private func resetInput(keepHeld: Bool = false) {
         interrupt()
         cancelAction()
         draft = nil
-        pressed = PressTracker<PadAction>()
-        keys = []
+        // A trigger held across a profile change must return to rest before it
+        // can produce its next down edge. Never replay it in a different app.
+        if !keepHeld { pressed = PressTracker<PadAction>() }
+        keys = Set(pressed.held.keys)
         lastKey = nil
         pointerKey = nil
         pointer.stop()
@@ -162,10 +186,20 @@ final class Service: ObservableObject {
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
-    private func button(_ key: PadKey, _ value: Float) {
+    func button(_ key: PadKey, _ value: Float) {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        if prefs.application == .googleMeet {
+            if down {
+                meetButton(key, action)
+            } else if pendingJoin == key {
+                cancelAction()
+                report("Hold \(key.name) for one second to join.")
+            }
+            return
+        }
+        guard !action.isMeet else { return }
         if !down {
             if action == .send { resolveSend(sendPress.release(key, now: now)) }
             if action == .talk { release(key) }
@@ -190,8 +224,10 @@ final class Service: ObservableObject {
         if action == .open {
             summon?.cancel()
             let item = DispatchWorkItem { [weak self] in
-                guard let self, self.keys.contains(key), self.prefs.enabled, self.phase == .idle else { return }
-                self.openGPT()
+                guard let self, self.keys.contains(key), self.prefs.enabled, self.phase == .idle else {
+                    return
+                }
+                self.openSelectedApp()
             }
             summon = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: item)
@@ -329,7 +365,8 @@ final class Service: ObservableObject {
         case .ready(let action):
             // Let Electron reveal hover controls. Revalidate the exact button before clicking.
             steerBlockedUntil = now + 0.4
-            DispatchQueue.main.asyncAfter(deadline: .now() + (action.point == nil ? 0 : 0.09)) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (action.point == nil ? 0 : 0.09)) {
+                [weak self] in
                 defer {
                     if let point = action.point {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { point.restore() }
@@ -354,7 +391,9 @@ final class Service: ObservableObject {
         }
     }
 
-    private func verifySteer(_ target: Composer, _ observation: Composer.Observation, token: Int, attempt: Int) {
+    private func verifySteer(
+        _ target: Composer, _ observation: Composer.Observation, token: Int, attempt: Int
+    ) {
         DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.24 : 0.33)) { [weak self] in
             guard let self, self.actionID == token, self.phase == .idle, self.activePID == target.pid else {
                 return
@@ -497,7 +536,45 @@ final class Service: ObservableObject {
         }
         return stroke.post(to: pid)
     }
-    func openGPT() { launch(prefs.openApp, token: nil) }
+    private func meetButton(_ key: PadKey, _ action: PadAction) {
+        guard prefs.enabled, editing == nil else { return }
+        cancelAction()
+        guard action.isMeet, hasControlAccess() else { return }
+        guard let meet = ChromeMeet.current() else {
+            report("Open the Google Meet preview in the active Chrome tab.")
+            return
+        }
+        if let reason = meet.unavailable(action) {
+            report(reason)
+            return
+        }
+        guard action == .meetJoin else {
+            report(meet.perform(action))
+            return
+        }
+        pendingJoin = key
+        targetPID = meet.pid
+        let token = actionID
+        status = "Hold \(key.name) to join. Release to cancel."
+        let hold = joinHold.begin(key, now: now, duration: 1, context: meet)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.actionID == token, self.pendingJoin == key else { return }
+            self.pendingJoin = nil
+            guard let ready = self.joinHold.timeout(hold) else { return }
+            guard self.keys.contains(key), self.prefs.application == .googleMeet,
+                self.prefs.enabled, self.prefs[key] == action, self.hasControlAccess()
+            else { return }
+            self.report(ready.context.perform(action))
+        }
+    }
+
+    func openSelectedApp() {
+        switch prefs.application {
+        case .chatGPT: launch(prefs.openApp, token: nil)
+        case .googleMeet:
+            if !ChromeMeet.openHome() { report("Install Google Chrome to open Google Meet.") }
+        }
+    }
     private func launch(_ bundle: String, token: Int?) {
         guard prefs.apps.contains(bundle),
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
@@ -616,7 +693,9 @@ final class Service: ObservableObject {
                     self.draft = composer
                     self.draftReturnUntil = self.now + 60
                     _ = composer.focusEditor()
-                    if composer.answeringQuestion { self.status = "Question answer ready. Press Send to submit." }
+                    if composer.answeringQuestion {
+                        self.status = "Question answer ready. Press Send to submit."
+                    }
                 }
                 self.resetVoice()
             }
