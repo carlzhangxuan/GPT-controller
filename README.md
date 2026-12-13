@@ -69,7 +69,7 @@ Choose **Overview → Application → Google Meet → Rebuttal**. With everyone�
 
 Each line shows the speaker and the time Sense control first saw that sentence. Live corrections can change the text. **Click** a line or **Shift-click** another line to select a range. Adjust **Previous lines** from 0 to 10 to include earlier context (default 2). **Copy** places only that excerpt, including names and times, on the system clipboard. **Follow live** returns to the newest text.
 
-**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, pausing controls, or locking the Mac also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
+**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, pausing controls, or putting the Mac to sleep also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
 
 If **Waiting for captions** persists, check that captions are visible in the selected Chrome call and that Sense control has Accessibility access. The reader ignores chat and unrelated text. It can miss lines if Chrome hides the speaker or Meet changes the caption layout. Changing the selected Chrome document or window ends the Meet session.
 
