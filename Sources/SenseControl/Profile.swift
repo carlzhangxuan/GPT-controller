@@ -57,7 +57,9 @@ struct MappingProfile: Codable, Equatable {
     var steering: QueueMapping { queuedMessage ?? Self.builtIn.queuedMessage! }
 
     static let builtIn: MappingProfile = {
-        guard let data = ApplicationProfile.chatGPT.bundledData(), let profile = try? decode(data),
+        guard let data = ApplicationProfile.chatGPT.bundledData(),
+            let profile = try? JSONDecoder().decode(Self.self, from: data),
+            (try? profile.validate()) != nil,
             profile.queuedMessage != nil, profile.composerFields != nil, profile.questionCard != nil
         else {
             fatalError("Missing or invalid bundled mapping profile.")
@@ -71,9 +73,23 @@ struct MappingProfile: Codable, Equatable {
     }
     static func decode(_ data: Data) throws -> MappingProfile {
         guard data.count <= 262144 else { throw Invalid(reason: "Mapping exceeds 256 KB.") }
-        let p = try JSONDecoder().decode(Self.self, from: data)
+        let p = try JSONDecoder().decode(Self.self, from: data).withPickerDefaults()
         try p.validate()
         return p
+    }
+    // Accept pre-1.7 profiles as a pair. Keep intentional button assignments
+    // (including pointer-only L2) and never silently repair a partial edit.
+    func withPickerDefaults() -> Self {
+        guard shortcuts["modelPicker"] == nil, shortcuts["effortPicker"] == nil else { return self }
+        var copy = self
+        let defaults = Self.builtIn
+        for action in [PadAction.modelPicker, .effortPicker] {
+            copy.shortcuts[action.rawValue] = defaults.shortcuts[action.rawValue]
+        }
+        for (command, action) in defaults.commands where action.isPicker && copy.commands[command] == nil {
+            copy.commands[command] = action
+        }
+        return copy
     }
     func validate() throws {
         guard schema == 1, !name.isEmpty, name.count <= 64, primaryBundle != classicBundle,
@@ -130,7 +146,7 @@ struct MappingProfile: Codable, Equatable {
 extension PadAction {
     var usesShortcut: Bool {
         switch self {
-        case .open, .click, .pointer, .none, .steer, .meetMic, .meetCamera, .meetCheck, .meetJoin:
+        case .open, .click, .pointer, .none, .steer, .modelLayer, .meetMic, .meetCamera, .meetCheck, .meetJoin:
             return false
         default: return true
         }
