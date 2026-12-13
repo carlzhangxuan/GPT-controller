@@ -173,7 +173,7 @@ struct PanelView: View {
                         hint(.cancel, "Cancel")
                     }
                 }
-                Text(isMeet ? joinHint : steerHint)
+                Text(isMeet ? joinHint : modelHint ?? steerHint)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
             VStack(spacing: 12) {
@@ -385,7 +385,15 @@ struct PanelView: View {
                             }
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
-                        if action.usesShortcut {
+                        if action == .modelLayer {
+                            Menu("Shortcuts") {
+                                ForEach([PadAction.modelPicker, .effortPicker]) { picker in
+                                    let chord = picker == .modelPicker ? "↑↓ Models" : "←→ Effort"
+                                    let name = service.keymap.shortcut(picker, prefs)?.title ?? "Set key"
+                                    Button(chord + "   " + name) { service.editing = picker }
+                                }
+                            }.frame(width: 88).help(modelHint ?? "Hold for model controls")
+                        } else if action.usesShortcut {
                             let name =
                                 action == .talk
                                 ? voiceShortcut : (service.keymap.shortcut(action, prefs)?.title ?? "Set key")
@@ -431,6 +439,10 @@ struct PanelView: View {
     private var joinHint: String {
         guard let join = prefs.key(.meetJoin) else { return "Assign Join meeting in Mapping to use it." }
         return "Hold \(join) for 1 second to join or ask to join."
+    }
+    private var modelHint: String? {
+        guard let key = prefs.key(.modelLayer) else { return nil }
+        return "Hold \(key) in ChatGPT  ·  ↑↓ Models  ·  ←→ Effort"
     }
 
     private var applicationOptions: some View {

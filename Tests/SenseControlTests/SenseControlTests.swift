@@ -14,7 +14,7 @@ final class SenseControlTests: XCTestCase {
         XCTAssertEqual(p[.r2], .talk)
         XCTAssertEqual(p[.cross], .send)
         XCTAssertEqual(p[.circle], .cancel)
-        XCTAssertEqual(p[.l2], .pointer)
+        XCTAssertEqual(p[.l2], .modelLayer)
         XCTAssertEqual(p[.r1], .click)
         XCTAssertEqual(p[.touch], .open)
         XCTAssertEqual(PadKey.allCases.count, 17)

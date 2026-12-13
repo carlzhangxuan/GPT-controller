@@ -23,11 +23,18 @@ struct ShortcutEditor: View {
         if !value.valid(for: action) { return true }
         if action == .talk && value == service.keymap.shortcut(.send, service.prefs) { return true }
         if action == .send && value == service.keymap.shortcut(.talk, service.prefs) { return true }
+        if action.isPicker {
+            let others: [PadAction] = [
+                .send, .talk, .cancel, action == .modelPicker ? .effortPicker : .modelPicker,
+            ]
+            if others.contains(where: { service.keymap.shortcut($0, service.prefs) == value }) { return true }
+        }
         return false
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(action == .talk ? "ChatGPT dictation shortcut" : action.name + " shortcut").font(.title2.bold())
+            Text(action == .talk ? "ChatGPT dictation shortcut" : action.name + " shortcut").font(
+                .title2.bold())
             Text(
                 action == .talk
                     ? "Match the shortcut for “Toggle composer inline dictation” in ChatGPT. Press and release both use this shortcut. Never choose a command that sends a message."
@@ -57,8 +64,9 @@ struct ShortcutEditor: View {
                     ).toggleStyle(.button)
                 }
                 Picker("Key", selection: $code) {
-                    ForEach(Shortcut.names.keys.sorted { Shortcut.names[$0]! < Shortcut.names[$1]! }, id: \.self)
-                    { key in
+                    ForEach(
+                        Shortcut.names.keys.sorted { Shortcut.names[$0]! < Shortcut.names[$1]! }, id: \.self
+                    ) { key in
                         Text(Shortcut.names[key]!).tag(key)
                     }
                 }.frame(width: 147)
@@ -66,7 +74,7 @@ struct ShortcutEditor: View {
             if invalid || !error.isEmpty {
                 Text(
                     invalid
-                        ? "Use a separate dictation shortcut with a modifier or function key. Return and Esc are reserved."
+                        ? "Choose a distinct shortcut with a modifier or function key. Return and Esc are reserved."
                         : error
                 )
                 .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -79,7 +87,8 @@ struct ShortcutEditor: View {
                     stop()
                     service.editing = nil
                 }.keyboardShortcut(.cancelAction)
-                Button("Save") { apply(value) }.keyboardShortcut(.defaultAction).disabled(recording || invalid)
+                Button("Save") { apply(value) }.keyboardShortcut(.defaultAction).disabled(
+                    recording || invalid)
             }
         }.padding(24).frame(width: 460).onDisappear { stop() }
     }

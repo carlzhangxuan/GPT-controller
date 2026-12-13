@@ -65,6 +65,7 @@ final class Service: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var summon: DispatchWorkItem?
     private var pointerKey: PadKey?
+    private var models: ModelControls?
     private var lastStickUpdate = [Bool: Double]()
     private lazy var hud = Feedback()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -83,6 +84,7 @@ final class Service: ObservableObject {
                 guard let self else { return }
                 self.pointer.stop()
                 self.pointerKey = nil
+                self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 if next?.processIdentifier != self.targetPID { self.cancelAction() }
                 if let composer = self.composer, let next, next.processIdentifier != composer.pid,
@@ -165,6 +167,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        endModels()
         interrupt()
         cancelAction()
         draft = nil
@@ -201,6 +204,7 @@ final class Service: ObservableObject {
         }
         guard !action.isMeet else { return }
         if !down {
+            if action == .modelLayer && models?.ownsSelection != true { endModels() }
             if action == .send { resolveSend(sendPress.release(key, now: now)) }
             if action == .talk { release(key) }
             if action == .open { summon?.cancel() }
@@ -210,7 +214,9 @@ final class Service: ObservableObject {
             }
             return
         }
-        guard prefs.enabled, action != .none, editing == nil else { return }
+        guard prefs.enabled, editing == nil else { return }
+        if phase == .idle && handleModelInput(key, action: action) { return }
+        guard action != .none else { return }
         if action == .steer && now < steerBlockedUntil { return }
         cancelAction()
         if action == .cancel && phase != .idle {
@@ -260,7 +266,10 @@ final class Service: ObservableObject {
             return
         }
         guard hasControlAccess() else { return }
-        if action == .pointer {
+        if action == .pointer || action == .modelLayer {
+            if action == .modelLayer, models == nil {
+                models = modelWindow()
+            }
             pointerKey = key
             pointer.start(pid: pid, prefs: prefs)
             return
@@ -289,6 +298,60 @@ final class Service: ObservableObject {
             return
         }
         keyboard(action, pid: pid)
+    }
+
+    private func modelWindow() -> ModelControls? {
+        guard let target = ChatPickerWindow(prefs: prefs, map: keymap), target.valid else { return nil }
+        return ModelControls(window: target, status: { [weak self] message in self?.status = message })
+    }
+
+    private func endModels(dismiss: Bool = false) {
+        models?.cancel(dismiss: dismiss)
+        models = nil
+    }
+
+    // The modifier belongs to the original window. Acquiring focus after the
+    // initial down edge must never arm a held trigger in another conversation.
+    private func handleModelInput(_ key: PadKey, action: PadAction) -> Bool {
+        let held = pressed.held.values.contains(.modelLayer)
+        let selecting = models?.ownsSelection == true
+        if action == .modelLayer {
+            if models?.valid != true { endModels() }
+            return false
+        }
+        if let direction = ModelDirection(key), held || (selecting && action.isArrow) {
+            cancelAction()
+            pointer.stop()
+            pointerKey = nil
+            guard let models, models.valid else {
+                endModels()
+                status = "Focus ChatGPT before holding the model button."
+                return true
+            }
+            models.navigate(direction, modifier: held)
+            return true
+        }
+        if (held || selecting) && (action == .send || action == .cancel) {
+            cancelAction()
+            if action == .cancel {
+                endModels(dismiss: true)
+                status = "Selection closed."
+            } else if selecting {
+                models?.confirm()
+            } else {
+                status = "Release the model button before sending."
+            }
+            return true
+        }
+        if action.isPicker {
+            cancelAction()
+            guard activePID != nil, hasControlAccess() else { return true }
+            if models?.valid != true { models = modelWindow() }
+            models?.select(action)
+            return true
+        }
+        if action != .none && selecting { endModels(dismiss: true) }
+        return false
     }
 
     private func resolveSend(_ result: TimedPress<Composer>.Result?) {
@@ -522,7 +585,8 @@ final class Service: ObservableObject {
     @discardableResult private func keyboard(_ action: PadAction, pid: pid_t, composerFocused: Bool = false)
         -> Bool
     {
-        let strict = prefs.checkFocus && action != .newChat && action != .cancel && !composerFocused
+        let strict =
+            prefs.checkFocus && !action.isArrow && action != .newChat && action != .cancel && !composerFocused
         guard FocusTarget.acceptsInput(pid: pid, strict: strict) else {
             report("No editable ChatGPT field is available.")
             return false

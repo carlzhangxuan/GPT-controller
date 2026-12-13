@@ -97,6 +97,24 @@ Sense control asks ChatGPT to focus its message field before dictation, after tr
 
 With **Bring ChatGPT forward from other apps** enabled, □ can restore a running ChatGPT window. For up to a minute after a completed dictation, Send can return to the same ChatGPT window. Turn this off while gaming. Steer is for the primary ChatGPT desktop app.
 
+## Choose a model and reasoning effort
+
+Bring the current ChatGPT desktop app to the foreground. Hold **L2** and tap the **D-pad**. L2 alone does not open a menu. The sticks retain pointer and scroll control until you use a direction.
+
+| Gesture | Action |
+| --- | --- |
+| ↑ ↓ ← → on their own | Send the corresponding arrow key to ChatGPT |
+| L2 + ↑ or ↓ | Open the model list and move up or down |
+| L2 + ← or → | Open the effort controls and adjust left or right |
+| × during selection | Activate the focused menu choice when it can be verified |
+| ○ during selection | Exit selection and dismiss the recognized menu |
+
+Confirm a model before switching to effort. Some controls apply immediately. Check the result in ChatGPT. If a menu is closed manually, use **○** to leave selection mode. During selection, **×** cannot send the draft. Changing profiles or leaving the ChatGPT window cancels queued directions.
+
+In **Mapping**, search for **effort**. **Model controls → Shortcuts** lets you edit both shortcuts. The built-in profile first opens **Select effort** (⌃⇧M) and looks for **Select model**. If that list is unavailable, it tries **Open recent models** (⌃⌘M). Recent entries can include a saved effort and speed. A custom model shortcut takes precedence. Supported controls and effort levels depend on the ChatGPT build and selected model.
+
+Imported profiles and custom L2 bindings keep their existing assignments. To opt in, assign **Model controls** to L2 or another button. Select **Hold for pointer** to keep pointer control alone. The model controls are scoped to the primary ChatGPT desktop app. They never bring it to the foreground or run in Google Meet.
+
 ## Default ChatGPT mapping
 
 | Controller | Action | Default Mac input |
@@ -107,7 +125,9 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 | ○ | Cancel the current recording, or escape | Cancel dictation or Esc |
 | △ | New line | Shift + Return |
 | L1 | Undo | ⌘Z |
-| D-pad | Move text cursor | Arrow keys |
+| D-pad | Navigate in ChatGPT | Arrow keys |
+| L2 + ↑ / ↓ | Choose model | Select model or recent models |
+| L2 + ← / → | Adjust reasoning effort | Effort controls |
 | L2 + left stick | Move the pointer | Mouse movement |
 | L2 + right stick | Scroll vertically | Scroll wheel |
 | L2 + R1 | Click inside ChatGPT | Left mouse button |

@@ -63,9 +63,8 @@ struct Shortcut: Codable, Equatable {
     }
     func valid(for action: PadAction) -> Bool {
         guard Self.names[code] != nil else { return false }
-        if action == .talk {
-            // A dictation release must never map to the Return key.
-            guard code != kVK_Return, code != kVK_Escape else { return false }
+        if action == .talk || action.isPicker {
+            guard code != kVK_Return, code != kVK_Escape, code != kVK_ANSI_KeypadEnter else { return false }
             let special = !stroke.modifiers.intersection([.maskControl, .maskCommand, .maskAlternate]).isEmpty
             return special || Self.functionKeys.contains(code)
         }
@@ -136,6 +135,8 @@ struct ChatKeymap {
             .send: prefs.holdSendMilliseconds > 0 ? "submit enter hold steer queue" : "submit enter",
             .cancel: "cancel escape", .lineBreak: "newline linebreak",
             .pointer: "mouse stick scroll", .delete: "erase", .open: "launch",
+            .modelLayer: "model models reasoning effort power pointer mouse stick scroll dpad d-pad arrows",
+            .modelPicker: "model recent models", .effortPicker: "reasoning effort power",
             .meetMic: "microphone audio mute unmute", .meetCamera: "camera cam video preview",
             .meetCheck: "test microphone level sound audio preview",
             .meetJoin: "join now ask to join enter hold",
@@ -146,10 +147,15 @@ struct ChatKeymap {
             )
             .filter { !$0.isWhitespace && $0 != "+" }
         }
-        let values = [
+        var values = [
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
             aliases[action] ?? "", key == .cross ? "x" : "",
         ]
+        if action == .modelLayer {
+            for picker in [PadAction.modelPicker, .effortPicker] {
+                if let binding = self.shortcut(picker, prefs) { values += [binding.text, binding.title] }
+            }
+        }
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")
         if let shortcut, !Set(term).isDisjoint(with: shortcutSymbols),

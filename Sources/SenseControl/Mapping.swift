@@ -5,6 +5,9 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
     case none, talk, send, steer, cancel, lineBreak, delete, undo, redo, pointer, click, open
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
     case meetMic, meetCamera, meetCheck, meetJoin
+    case modelLayer, modelPicker, effortPicker
+    var isPicker: Bool { self == .modelPicker || self == .effortPicker }
+    var isArrow: Bool { [.up, .down, .left, .right].contains(self) }
     var isMeet: Bool {
         switch self {
         case .meetMic, .meetCamera, .meetCheck, .meetJoin: return true
@@ -36,6 +39,9 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .home: return "Start of line"
         case .end: return "End of line"
         case .newChat: return "New chat"
+        case .modelLayer: return "Model controls"
+        case .modelPicker: return "Open models"
+        case .effortPicker: return "Open effort"
         case .meetMic: return "Toggle mic"
         case .meetCamera: return "Toggle camera"
         case .meetCheck: return "Check mic"
@@ -60,7 +66,7 @@ struct Preferences: Equatable, Codable {
     var importedMeet: MeetMapping?
     var meetBindings: [String: PadAction]?
     var importedProfile: MappingProfile?
-    var profile: MappingProfile { importedProfile ?? .builtIn }
+    var profile: MappingProfile { importedProfile?.withPickerDefaults() ?? .builtIn }
     var apps: [String] { [profile.primaryBundle, profile.classicBundle] }
     func appName(_ id: String) -> String {
         id == profile.classicBundle ? "ChatGPT Classic" : "ChatGPT"
