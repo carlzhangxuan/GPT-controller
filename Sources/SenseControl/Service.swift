@@ -43,18 +43,19 @@ final class Service: ObservableObject {
     private var probing: Task<Void, Never>?
     private weak var panel: NSWindow?
     private var panelEvents = Set<AnyCancellable>()
-    @Published var left = Stick()
-    @Published var right = Stick()
+    let display: ControllerDisplay
     @Published var editing: PadAction?
     let microphone: MicrophoneCheck
     private let savePreferences: (Preferences) -> Void
     init(
         microphone: MicrophoneCheck = MicrophoneCheck(), preferences: Preferences = .load(),
-        save: @escaping (Preferences) -> Void = { $0.save() }
+        save: @escaping (Preferences) -> Void = { $0.save() },
+        display: ControllerDisplay = ControllerDisplay()
     ) {
         self.prefs = preferences
         self.savePreferences = save
         self.microphone = microphone
+        self.display = display
     }
     var updateIcon: () -> Void = {}
     private let hub = ControllerHub()
@@ -96,7 +97,6 @@ final class Service: ObservableObject {
     private var summon: DispatchWorkItem?
     private var pointerKey: PadKey?
     private var models: ModelControls?
-    private var lastStickUpdate = [Bool: Double]()
     private lazy var hud = Feedback()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -136,10 +136,16 @@ final class Service: ObservableObject {
                     self?.resetInput()
                 })
         }
+        hub.onDevicesChanged = { [weak self] in
+            guard let self, self.controller != nil else { return }
+            self.display.refreshInfo()
+        }
         hub.onConnection = { [weak self] name in
             guard let self else { return }
             self.resetInput()
             self.controller = name
+            self.display.connect(name)
+            self.refreshBattery()
             self.status = name == nil ? "Controller disconnected. Waiting to reconnect." : ""
             self.updateIcon()
         }
@@ -155,15 +161,12 @@ final class Service: ObservableObject {
             } else {
                 self.pointer.right = stick
             }
-            guard NSApp.isActive, self.tab == 0 else { return }
-            let previous = isLeft ? self.left : self.right
-            let centered = hypot(stick.x, stick.y) < 0.08
-            if centered && hypot(previous.x, previous.y) < 0.08 { return }
-            guard centered || self.now - self.lastStickUpdate[isLeft, default: 0] > 0.03 else { return }
-            self.lastStickUpdate[isLeft] = self.now
-            if isLeft { self.left = stick } else { self.right = stick }
+            self.display.stick(isLeft, stick)
         }
         hub.start()
+    }
+    func refreshBattery() {
+        display.updateBattery(hub.battery)
     }
     func refresh() {
         let live = AXIsProcessTrusted()
@@ -225,8 +228,7 @@ final class Service: ObservableObject {
         pointer.stop()
         pointer.left = Stick()
         pointer.right = Stick()
-        left = Stick()
-        right = Stick()
+        if !keepHeld { display.resetInput() }
         summon?.cancel()
     }
     func suspendPanel() {
@@ -244,6 +246,7 @@ final class Service: ObservableObject {
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
     func button(_ key: PadKey, _ value: Float) {
+        display.trigger(key, value)
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
@@ -677,6 +680,10 @@ final class Service: ObservableObject {
     func observePanel(_ window: NSWindow) {
         panel = window
         let center = NotificationCenter.default
+        center.publisher(for: NSWindow.didChangeOcclusionStateNotification, object: window)
+            .sink { [weak self, weak window] _ in
+                self?.display.visible = window?.occlusionState.contains(.visible) == true
+            }.store(in: &panelEvents)
         center.publisher(for: NSWindow.willCloseNotification, object: window)
             .sink { [weak self] _ in
                 self?.suspendPanel()

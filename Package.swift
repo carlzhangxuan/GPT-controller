@@ -9,7 +9,7 @@ let package = Package(
         .target(name: "ControllerCore"),
         .executableTarget(
             name: "SenseControl", dependencies: ["ControllerCore"],
-            resources: [.copy("ChatGPT.json"), .copy("GoogleMeet.json")]),
+            resources: [.copy("ChatGPT.json"), .copy("GoogleMeet.json"), .copy("Controller3D")]),
         .testTarget(name: "SenseControlTests", dependencies: ["SenseControl", "ControllerCore"]),
     ]
 )
