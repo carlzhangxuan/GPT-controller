@@ -4,9 +4,15 @@ Sense control uses cross-app Accessibility to operate ChatGPT and Chrome. [Apple
 
 ## Install and update
 
-For a published direct build, download the DMG from the project's stable GitHub release. Quit any previous copy, open the DMG and drag **Sense control** to Applications. Eject the image and launch the installed copy. Keep one copy in a consistent location. Allow Accessibility for that copy when prompted. A switch from a locally signed build may require approving it again.
+Download the ZIP or DMG from the project's [latest GitHub release](https://github.com/carlzhangxuan/GPT-controller/releases/latest). Quit any previous copy, extract the ZIP or open the DMG, and move **Sense control** to Applications. Keep one copy in a consistent location. The ZIP is ad hoc signed and has no Apple notarization. macOS may block it or request renewed Accessibility permission after an upgrade.
 
-The menu bar offers **Check for Updates…**. Users can opt into **Automatically Check for Updates** and separately enable **Install Updates Automatically** when available. An arrow on the controller icon indicates a scheduled update. Open the menu to review it. Locally built copies from `./build.sh` have no updater. Their first transition to a direct build is manual.
+The update-enabled builds default to daily checks and background downloads with installation on quit. An arrow on the menu bar icon indicates a scheduled reminder. Review [Settings](GUIDE.md#updates-and-launch-at-login) to change these preferences. Local development builds from `./build.sh` provide a manual GitHub link.
+
+## Package a GitHub ZIP with automatic updates
+
+Run `./Scripts/distribute.sh github` on the signing Mac from a clean checkout. The script tests and builds the committed source, embeds Sparkle and verifies the signed ZIP and feed. It uses the private key in the macOS Keychain for `com.carlzhangxuan.SenseControl` and compares its public key with `Assets/UpdatePublicKey.txt`. Keep the same key across releases. Never commit the private key.
+
+Publish the ZIP, `appcast.xml` and `SHA256SUMS.txt` from the same `dist/github/<version>-<build>/` directory. Increase both version fields for every release. The script does not upload files. The app checks [the signed feed on Latest](https://github.com/carlzhangxuan/GPT-controller/releases/latest/download/appcast.xml) and fetches the versioned ZIP referenced inside it. Every Latest release from 1.11.0 onward must include its signed feed. Missing or invalid signatures prevent updates. GitHub checks reveal ordinary network request information, such as the app version and IP address, to GitHub.
 
 ## Rehearse without a developer account
 
@@ -33,7 +39,7 @@ export NOTARY_PROFILE='SenseControl-notary'
 export SPARKLE_PUBLIC_KEY='paste-the-public-key-here'
 ```
 
-## Prepare a stable release
+## Prepare a notarized DMG release
 
 1. Increase both version fields in `Assets/Info.plist` through a PR. Use a three-part marketing version and a strictly increasing integer build number. Sparkle compares build numbers. Include local test versions in that check.
 2. From a clean checkout of the reviewed, merged commit, run `./Scripts/distribute.sh rehearse`. Inspect the output and test the app on a separate test Mac.

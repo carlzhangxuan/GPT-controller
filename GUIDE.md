@@ -2,6 +2,14 @@
 
 [ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
 
+## Updates and launch at login
+
+The controller menu and **Settings** show the installed version and build number. In Settings, select **Launch at login** to start Sense control when you sign in to this Mac. It starts off unchecked. If macOS requests approval, follow **Approve in Settings…** to Login Items.
+
+Starting with 1.11.0, the GitHub build checks once a day for a signed update and downloads it in the background. Quit Sense control from its menu to install a ready update. Closing the panel leaves the app running. Turn off **Install updates on quit** to review updates before installing. You can also turn off automatic checks and use **Check for Updates…** manually. These settings apply to every profile.
+
+People using 1.10.0 or earlier need to [download the first update-enabled version](https://github.com/carlzhangxuan/GPT-controller/releases/latest) once it becomes available. A change of app signature can require another Accessibility approval on macOS.
+
 ## Select a profile
 
 Click the controller icon in the Mac menu bar, then choose **ChatGPT** or **Google Meet** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.

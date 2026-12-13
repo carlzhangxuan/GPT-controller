@@ -26,6 +26,7 @@ private struct KeyCap: View {
 
 struct PanelView: View {
     @ObservedObject var service: Service
+    let updates: AppUpdates
     private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     private var prefs: Preferences { service.prefs }
     private var connected: Bool { service.controller != nil }
@@ -520,17 +521,19 @@ struct PanelView: View {
     }
 
     private var preferences: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 14) {
+        VStack(spacing: 14) {
+            GeneralSettings(updates: updates)
+            HStack(alignment: .top, spacing: 16) {
                 Card {
-                    Label("Controller", systemImage: "gamecontroller").font(.headline)
+                    HStack {
+                        Label("Controller", systemImage: "gamecontroller").font(.headline)
+                        Spacer()
+                        Button("Bluetooth settings") { Service.settings("com.apple.BluetoothSettings") }
+                    }
                     Toggle("Enable controller actions", isOn: $service.prefs.enabled)
-                    Text("Pause all profiles while gaming. Button activity still appears in Overview.")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(
-                            horizontal: false, vertical: true)
-                    Button("Bluetooth settings") { Service.settings("com.apple.BluetoothSettings") }
-                }
-                Card {
+                    Text("Pause all profiles while gaming. Overview still shows button activity.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Divider()
                     Text("Thumbsticks").font(.headline)
                     HStack {
                         Text("Speed")
@@ -544,39 +547,34 @@ struct PanelView: View {
                     }
                     Toggle("Reverse scrolling", isOn: $service.prefs.invertScroll)
                 }
-                Spacer(minLength: 0)
-            }
-            VStack(spacing: 14) {
-                Card {
-                    Label("Sound input", systemImage: "mic").font(.headline)
-                    Text(
-                        "Test mic checks the Mac default input for five seconds. Audio stays on this Mac and is never saved."
-                    )
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Audio input") { Service.settings("com.apple.Sound-Settings.extension") }
-                        Button("Microphone access") {
-                            Service.settings("com.apple.preference.security?Privacy_Microphone")
+                VStack(spacing: 14) {
+                    Card {
+                        Label("Sound input", systemImage: "mic").font(.headline)
+                        Text("Test mic checks the default input for five seconds without saving audio.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("Audio input") { Service.settings("com.apple.Sound-Settings.extension") }
+                            Button("Microphone access") {
+                                Service.settings("com.apple.preference.security?Privacy_Microphone")
+                            }
+                        }
+                    }
+                    Card {
+                        Label("Accessibility", systemImage: "accessibility").font(.headline)
+                        Text("Allow Sense control to operate the selected app.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("Open Settings") { service.openAccessibility() }
+                            Spacer()
+                            if service.access {
+                                Label("Allowed", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(Color.connected).font(.callout)
+                            }
                         }
                     }
                 }
-                Card {
-                    Label("Accessibility", systemImage: "accessibility").font(.headline)
-                    Text(
-                        "Allow Sense control to interact with the selected application. Your button assignments stay separate for each profile."
-                    )
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Open Settings") { service.openAccessibility() }
-                        Spacer()
-                        if service.access {
-                            Label("Allowed", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(Color.connected).font(.callout)
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
             }
+            Spacer(minLength: 0)
         }
     }
 }

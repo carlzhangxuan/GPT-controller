@@ -2,14 +2,13 @@ import AppKit
 import SwiftUI
 
 @main
+@MainActor
 final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let service: Service
     private var panel: NSWindow!
     private var item: NSStatusItem!
     private let menu = NSMenu()
-    #if SENSE_SPARKLE
-        private var updates: AppUpdates!
-    #endif
+    private let updates = AppUpdates()
     init(service: Service) {
         self.service = service
         super.init()
@@ -39,7 +38,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         panel.delegate = self
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
-        panel.contentView = NSHostingView(rootView: PanelView(service: service))
+        panel.contentView = NSHostingView(rootView: PanelView(service: service, updates: updates))
         service.observePanel(panel)
         panel.isReleasedWhenClosed = false
         panel.center()
@@ -48,9 +47,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         item.menu = menu
         service.updateIcon = { [weak self] in self?.icon() }
         service.start()
-        #if SENSE_SPARKLE
-            updates = AppUpdates(item: item)
-        #endif
+        updates.start(item: item)
         icon()
         show()
     }
@@ -87,10 +84,8 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         add("Open Sense control", #selector(show), ",")
         add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
         add("Open " + service.prefs.launchName, #selector(openSelectedApp))
-        #if SENSE_SPARKLE
-            menu.addItem(.separator())
-            updates?.populate(menu)
-        #endif
+        menu.addItem(.separator())
+        updates.populate(menu)
         menu.addItem(.separator())
         add("Quit Sense control", #selector(quit), "q")
     }

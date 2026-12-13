@@ -1,5 +1,5 @@
 #!/bin/bash
-# Direct distribution only. Never creates a GitHub release or changes an installed app.
+# Build an update-enabled package. Never creates a GitHub release or changes an installed app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
@@ -8,13 +8,16 @@ account=com.carlzhangxuan.SenseControl
 base=https://github.com/carlzhangxuan/GPT-controller/releases
 case "$mode" in
   rehearse|init-key) ;;
+  github)
+    [[ -z "$(git status --porcelain)" ]] || fail "Package the committed source from a clean checkout."
+    ;;
   release)
     [[ ${DEVELOPER_ID:-} == "Developer ID Application: "* ]] || fail "Set DEVELOPER_ID to the complete Developer ID Application identity."
     : "${NOTARY_PROFILE:?Set the notarytool keychain profile}" "${SPARKLE_PUBLIC_KEY:?Set the expected Sparkle public key}"
     [[ -z "$(git status --porcelain)" ]] || fail "Release from a clean checkout."
     security find-identity -v -p codesigning | grep -F "\"$DEVELOPER_ID\"" >/dev/null || fail "Signing identity unavailable."
     ;;
-  *) fail "Usage: $0 rehearse | init-key | release" ;;
+  *) fail "Usage: $0 rehearse | init-key | github | release" ;;
 esac
 [[ "$(uname -m)" == arm64 ]] || fail "Build on Apple silicon without Rosetta."
 tmp=$(mktemp -d /private/tmp/sense-control.XXXXXX)
@@ -60,16 +63,26 @@ if [[ $mode == rehearse ]]; then
   plutil -replace CFBundleIdentifier -string "$account.Rehearsal" "$plist"
   plutil -insert SUEnableAutomaticChecks -bool NO "$plist"
 else
-  identity=$DEVELOPER_ID
-  timestamp=--timestamp
+  if [[ $mode == release ]]; then
+    identity=$DEVELOPER_ID
+    timestamp=--timestamp
+  else
+    identity=-
+    timestamp=--timestamp=none
+  fi
   key=(--account "$account")
   public=$("$tools/generate_keys" --account "$account" -p)
-  [[ -n "$public" && "$public" == "$SPARKLE_PUBLIC_KEY" ]] || fail "Unexpected Sparkle signing key."
+  expected=$(cat "$tmp/src/Assets/UpdatePublicKey.txt")
+  [[ -n "$public" && "$public" == "$expected" && "$public" == "${SPARKLE_PUBLIC_KEY:-$expected}" ]] || fail "Unexpected Sparkle signing key."
+  plutil -insert SUEnableAutomaticChecks -bool YES "$plist"
+  plutil -insert SUAutomaticallyUpdate -bool YES "$plist"
+  plutil -insert SUScheduledCheckInterval -integer 86400 "$plist"
 fi
 dest="$PWD/dist/$mode/$version-$build"
-if [[ $mode == release && -e "$dest" ]]; then fail "Release output already exists."; fi
+if [[ $mode != rehearse && -e "$dest" ]]; then fail "Release output already exists."; fi
 plutil -insert SUFeedURL -string "$base/latest/download/appcast.xml" "$plist"
 plutil -insert SUPublicEDKey -string "$public" "$plist"
+plutil -insert SUSignedFeedFailureExpirationInterval -integer 0 "$plist"
 for flag in SUVerifyUpdateBeforeExtraction SURequireSignedFeed; do
   plutil -insert "$flag" -bool YES "$plist"
 done
@@ -86,7 +99,11 @@ ditto --norsrc "$sdk/Sparkle.framework" "$fw"
 cp -X "$tmp/sdk/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 otool -L "$app/Contents/MacOS/SenseControl" | grep -F '@rpath/Sparkle.framework/'
 [[ "$(lipo -archs "$app/Contents/MacOS/SenseControl")" == arm64 ]] || fail "Unexpected architecture."
-sign() { codesign --force --sign "$identity" "$timestamp" --options runtime "$@"; }
+sign() {
+  # Ad hoc builds have no signing team for hardened runtime library validation.
+  if [[ $mode == release ]]; then set -- --options runtime "$@"; fi
+  codesign --force --sign "$identity" "$timestamp" "$@"
+}
 sign --preserve-metadata=entitlements "$fw/Versions/B/XPCServices/Downloader.xpc"
 for component in XPCServices/Installer.xpc Autoupdate Updater.app; do
   sign "$fw/Versions/B/$component"
@@ -107,41 +124,46 @@ if [[ "$mode" == release ]]; then
   notarize "$tmp/app.zip" "$app"
   spctl --assess --type execute --verbose "$app"
 fi
-ln -s /Applications "$tmp/image/Applications"
 cd "$tmp/artifacts"
-dmg="$name.dmg"
-hdiutil create -volname "Sense control" -srcfolder "$tmp/image" -format UDZO -o "$dmg"
-codesign --force --sign "$identity" "$timestamp" "$dmg"
-if [[ "$mode" == release ]]; then
-  notarize "$dmg" "$dmg"
-  spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+if [[ $mode == github ]]; then
+  package="$name.zip"
+  ditto -c -k --norsrc --keepParent "$app" "$package"
+  ditto -x -k "$package" "$tmp/unpacked"
+  codesign --verify --deep --strict "$tmp/unpacked/Sense control.app"
+else
+  ln -s /Applications "$tmp/image/Applications"
+  package="$name.dmg"
+  hdiutil create -volname "Sense control" -srcfolder "$tmp/image" -format UDZO -o "$package"
+  codesign --force --sign "$identity" "$timestamp" "$package"
+  if [[ $mode == release ]]; then
+    notarize "$package" "$package"
+    spctl --assess --type open --context context:primary-signature --verbose "$package"
+  fi
+  codesign --verify --strict "$package"
+  hdiutil verify "$package" >/dev/null
 fi
-codesign --verify --strict "$dmg"
-hdiutil verify "$dmg" >/dev/null
 prefix="$base/download/v$version/"
 "$tools/generate_appcast" "${key[@]}" --maximum-deltas 0 --download-url-prefix "$prefix" "$PWD"
 xml() { xmllint --xpath "string($1)" appcast.xml; }
-[[ "$(xml '//enclosure/@url')" == "$prefix$dmg" ]] || fail "Wrong download URL."
+[[ "$(xml '//enclosure/@url')" == "$prefix$package" ]] || fail "Wrong download URL."
 [[ "$(xml '//*[local-name()="version"]')" == "$build" ]] || fail "Wrong build number."
 [[ "$(xml '//*[local-name()="shortVersionString"]')" == "$version" ]] || fail "Wrong version."
 signature=$(xml '//enclosure/@*[local-name()="edSignature"]')
 [[ -n "$signature" ]] || fail "Missing update signature."
 "$tools/sign_update" "${key[@]}" --verify appcast.xml
-"$tools/sign_update" "${key[@]}" --verify "$dmg" "$signature"
-if [[ $mode == rehearse ]]; then
-  cp "$dmg" "$tmp/modified.dmg"
-  echo 'modified' >> "$tmp/modified.dmg"
-  if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.dmg" "$signature" >/dev/null 2>&1; then
-    fail "Incorrect update signature accepted."
-  fi
-  sed 's|<title>Sense control</title>|<title>Changed</title>|' appcast.xml > "$tmp/modified.xml"
-  if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.xml" >/dev/null 2>&1; then
-    fail "Incorrect feed signature accepted."
-  fi
-  echo "Rejected modified DMG and feed."
+"$tools/sign_update" "${key[@]}" --verify "$package" "$signature"
+cp "$package" "$tmp/modified"
+echo 'modified' >> "$tmp/modified"
+if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified" "$signature" >/dev/null 2>&1; then
+  fail "Incorrect update signature accepted."
 fi
-shasum -a 256 "$dmg" appcast.xml > SHA256SUMS.txt
+sed 's|<title>Sense control</title>|<title>Changed</title>|' appcast.xml > "$tmp/modified.xml"
+if "$tools/sign_update" "${key[@]}" --verify "$tmp/modified.xml" >/dev/null 2>&1; then
+  fail "Incorrect feed signature accepted."
+fi
+echo "Rejected modified package and feed."
+shasum -a 256 "$package" appcast.xml > SHA256SUMS.txt
 mkdir -p "$dest"
-cp -X "$dmg" appcast.xml SHA256SUMS.txt "$dest/"
+cp -X "$package" appcast.xml SHA256SUMS.txt "$dest/"
 (cd "$dest" && shasum -a 256 -c SHA256SUMS.txt)
 echo "Verified $dest"
