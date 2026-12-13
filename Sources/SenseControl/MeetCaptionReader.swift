@@ -209,19 +209,22 @@ struct MeetCaptionSource<Node: Hashable> {
                 // A settings menu, tooltip or unrelated button must never
                 // authorize an AXValue lookup. Meet's neutral toggle has an
                 // exact accessible name and exposes aria-pressed separately.
+                let combined = !names.isEmpty && names.allSatisfy(Self.isCombinedToggle)
                 let toggle = inControls && (role == kAXButtonRole || role == kAXCheckBoxRole || role == "AXSwitch")
-                    && !names.isEmpty && names.allSatisfy(Self.isCaptionToggle)
+                    && (combined || (!names.isEmpty && names.allSatisfy(Self.isCaptionToggle)))
                 guard toggle || !markers.isEmpty, attribute(node, "AXHidden") as? Bool != true,
                     attribute(node, "AXEditable") as? Bool != true,
                     frame(node)?.intersects(viewport) == true else { return }
-                if toggle {
-                    let states = ["AXPressed", kAXSelectedAttribute].compactMap {
-                        Self.toggleState(attribute(node, $0))
-                    }
-                    if states.isEmpty, let fallback = Self.toggleState(attribute(node, kAXValueAttribute)) {
-                        markers.append(fallback)
-                    } else {
-                        markers.append(contentsOf: states)
+                if toggle, attribute(node, kAXEnabledAttribute) as? Bool != false {
+                    // AXSelected tracks selection, not whether CC is pressed.
+                    // The combined button also opens a dialog. Its generic
+                    // button value can describe the menu. Trust the pressed
+                    // state, a dedicated checkbox/switch or the captions region.
+                    if let pressed = Self.toggleState(attribute(node, "AXPressed")) {
+                        markers.append(pressed)
+                    } else if !combined || role != kAXButtonRole,
+                        let value = Self.toggleState(attribute(node, kAXValueAttribute)) {
+                        markers.append(value)
                     }
                 }
                 signals.formUnion(markers)
@@ -346,9 +349,16 @@ struct MeetCaptionSource<Node: Hashable> {
 
     private static func isCaptionToggle(_ name: String) -> Bool {
         switch captionLabel(name) {
-        case "captions", "closed captions", "live captions", "captions and translation",
-            "captions and translations", "captions & translation", "captions & translations",
-            "字幕", "实时字幕", "即時字幕", "字幕和翻译", "字幕和翻譯", "字幕與翻譯", "字幕及翻譯":
+        case "captions", "closed captions", "live captions", "字幕", "实时字幕", "即時字幕":
+            return true
+        default: return false
+        }
+    }
+
+    private static func isCombinedToggle(_ name: String) -> Bool {
+        switch captionLabel(name) {
+        case "captions and translation", "captions and translations", "captions & translation",
+            "captions & translations", "字幕和翻译", "字幕和翻譯", "字幕與翻譯", "字幕及翻譯":
             return true
         default: return false
         }

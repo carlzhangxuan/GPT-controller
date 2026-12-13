@@ -184,15 +184,15 @@ final class MeetCaptionReaderTests: XCTestCase {
     func testNeutralToggleNeedsBooleanStateOrAVisiblePanel() throws {
         for (region, label, attribute) in [
             ("通话控件", "字幕和翻译", "AXPressed"),
-            ("通話控制項", "字幕與翻譯", "AXSelected"),
+            ("通話控制項", "字幕與翻譯", "AXPressed"),
             ("Call controls", "Captions and translations", "AXValue"),
-            ("In-call controls", "Captions and translation (c)", "AXSelected"),
+            ("In-call controls", "Captions and translation (c)", "AXValue"),
             ("Meeting controls", "Captions & translations", "AXPressed"),
         ] {
             let page = Page()
             page.nodes[2]?["AXChildren"] = [3]
             page.nodes[3] = ["AXRole": "AXRegion", "AXTitle": region]
-            page.cc(label)
+            page.cc(label, role: attribute == "AXValue" ? "AXCheckBox" : "AXButton")
             XCTAssertEqual(try page.probe(), .captionsUnknown)
             page.ccValueReads = 0
             page.nodes[6]?[attribute] = NSNumber(value: 1)
@@ -204,23 +204,76 @@ final class MeetCaptionReaderTests: XCTestCase {
         }
     }
 
+    func testCombinedMenuOpenOrSelectedDoesNotEnableCaptions() throws {
+        for name in ["字幕和翻译", "Captions and translations"] {
+            let page = Page()
+            page.cc(name)
+            page.nodes[6]?["AXSelected"] = true
+            page.nodes[6]?["AXExpanded"] = true
+            page.nodes[6]?["AXValue"] = 1
+            page.hidden.insert(4)
+            XCTAssertEqual(try page.probe(), .captionsUnknown)
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
+            XCTAssertTrue(page.visitedText.isEmpty)
+            XCTAssertEqual(page.ccValueReads, 0)
+        }
+    }
+
+    func testUnselectedTranslationMenuCannotHideTheVisibleCaptionRegion() throws {
+        for order in [[3, 4], [4, 3]] {
+            let page = Page()
+            page.nodes[2]?["AXChildren"] = order
+            page.nodes[3] = ["AXRole": "AXGroup", "AXSubrole": "AXLandmarkRegion", "AXDescription": "通话控件"]
+            page.nodes[5]?["AXDescription"] = "退出通话"
+            page.nodes[4]?["AXDescription"] = "字幕"
+            page.cc("字幕和翻译")
+            page.nodes[6]?["AXSelected"] = false
+            page.nodes[6]?["AXExpanded"] = false
+            page.nodes[6]?["AXValue"] = 0
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertFalse(page.visitedChildren.contains(4))
+            XCTAssertEqual(page.ccValueReads, 0)
+            page.nodes[6]?["AXHelp"] = "开启字幕（C）"
+            XCTAssertEqual(try page.probe(), .captionsOff)
+            XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .captionsOff) }
+            XCTAssertTrue(page.visitedText.isEmpty)
+        }
+    }
+
+    func testSelectionDoesNotOverrideCheckboxOrPressedState() throws {
+        let page = Page()
+        page.nodes[2]?["AXChildren"] = [3]
+        page.cc("字幕和翻译", role: "AXCheckBox")
+        page.nodes[6]?["AXSelected"] = false
+        page.nodes[6]?["AXValue"] = 1
+        XCTAssertEqual(try page.probe(), .ready)
+        page.nodes[6]?["AXValue"] = 0
+        page.nodes[6]?["AXSelected"] = true
+        XCTAssertEqual(try page.probe(), .captionsOff)
+        page.cc("Captions")
+        page.nodes[6]?["AXSelected"] = true
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        page.nodes[6]?["AXSelected"] = false
+        page.nodes[6]?["AXPressed"] = true
+        XCTAssertEqual(try page.probe(), .ready)
+        page.nodes[6]?["AXEnabled"] = false
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+    }
+
     func testInvalidAndContradictoryCCStatesNeverAuthorizeCapture() throws {
         let page = Page()
         page.nodes[2]?["AXChildren"] = [3]
-        page.cc("字幕和翻译")
+        page.cc("字幕和翻译", role: "AXCheckBox")
         for invalid in ["true", "1", "false", "0", -1, 2, 0.5] as [Any] {
             page.nodes[6]?["AXValue"] = invalid
             XCTAssertEqual(try page.probe(), .captionsUnknown)
         }
         page.nodes[6]?["AXPressed"] = true
-        page.nodes[6]?["AXSelected"] = false
+        page.nodes[6]?["AXHelp"] = "Turn on captions"
         page.nodes[2]?["AXChildren"] = [3, 4]
         XCTAssertEqual(try page.probe(), .captionsUnknown)
         XCTAssertThrowsError(try page.read()) { XCTAssertEqual($0 as? Failure, .unavailable) }
         XCTAssertTrue(page.visitedText.isEmpty)
-        page.nodes[6]?["AXSelected"] = nil
-        page.nodes[6]?["AXHelp"] = "Turn on captions"
-        XCTAssertEqual(try page.probe(), .captionsUnknown)
     }
 
     func testOnlyTheExactVisibleCCToggleMaySupplyANumericValue() throws {
