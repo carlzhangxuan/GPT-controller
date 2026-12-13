@@ -8,3 +8,9 @@ Voice controls for macOS with a DualSense over USB or Bluetooth.
 [<img src="Assets/Sense-control.webp" width="560" alt="DualSense R2 voice controls in ChatGPT and Google Meet">](https://github.com/carlzhangxuan/GPT-controller/releases/download/v1.9.3/Sense-control.mp4)
 
 [15s demo with sound](https://github.com/carlzhangxuan/GPT-controller/releases/download/v1.9.3/Sense-control.mp4) · [Guide & privacy](GUIDE.md) · [Made by GPT 6.3 Astra](Assets/CREDITS.md)
+
+## Your DualSense in 3D
+
+Sense control automatically detects supported factory colors like **Nova Pink** and highlights each button as you press it.
+
+<img src="Assets/Nova-Pink.png" width="427" alt="Sense control showing a Nova Pink DualSense connected over Bluetooth with 85% battery">
