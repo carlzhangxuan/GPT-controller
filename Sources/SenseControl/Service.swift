@@ -492,7 +492,7 @@ final class Service: ObservableObject {
         }
         let token = actionID
         switch target.prepareSteer(prefs.steerActivation) {
-        case .unavailable where attempt < 3, .disabled where attempt < 3:
+        case .unavailable where attempt < 3, .missingControls where attempt < 3, .disabled where attempt < 3:
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
                 guard let self, self.actionID == token else { return }
                 self.steer(target, attempt: attempt + 1)
@@ -519,6 +519,7 @@ final class Service: ObservableObject {
                 self.verifySteer(target, action.observation, token: token, attempt: 0)
             }
         case .unavailable: report("Steer not found. Check the ChatGPT queue.")
+        case .missingControls: report("ChatGPT controls unavailable. Reopen the chat and try Steer again.")
         case .disabled: report("ChatGPT has disabled Steer for this message.")
         case .busy: report("Wait for ChatGPT to finish dictation.")
         case .changed: report("ChatGPT window changed. Steer canceled.")
@@ -567,15 +568,24 @@ final class Service: ObservableObject {
             draft?.answeringQuestion == true && draft?.hasOriginalWindow == true && now < draftReturnUntil
         if previousCard { target.answerField = draft?.answerField }
         let snapshot = target.controls(queue: false)
+        guard !snapshot.blockedFocus else {
+            report("Close the search field or dialog before sending.")
+            return
+        }
         if snapshot.question != nil || previousCard || target.answeringQuestion {
             target.answeringQuestion = true
             submitQuestion(target, card: snapshot.question, attempt: attempt)
             return
         }
         let focused = target.focusEditor(using: snapshot)
-        if !focused && prefs.checkFocus && !FocusTarget.acceptsInput(pid: target.pid, strict: true) {
+        let needsFocus = !focused && prefs.checkFocus
+            && (snapshot.otherFieldFocused || !FocusTarget.acceptsInput(pid: target.pid, strict: true))
+        let fallback = needsFocus && keymap.canPressDraftSend(prefs) ? snapshot.draftSend : nil
+        if needsFocus && fallback == nil {
             guard attempt < 2 else {
-                report("ChatGPT message field unavailable. Nothing sent.")
+                report(snapshot.truncated
+                    ? "ChatGPT took too long to show the editor. Nothing sent."
+                    : "ChatGPT message field unavailable. Nothing sent.")
                 return
             }
             let token = actionID
@@ -589,14 +599,25 @@ final class Service: ObservableObject {
             report("Wait for ChatGPT to finish dictation.")
             return
         }
-        guard target.hasOriginalWindow,
-            FocusTarget.acceptsInput(pid: target.pid, strict: prefs.checkFocus && !focused)
+        guard target.hasOriginalWindow, activePID == target.pid,
+            FocusTarget.acceptsInput(pid: target.pid, strict: prefs.checkFocus && !focused && fallback == nil)
         else { return }
+        if fallback?.enabled == false {
+            report("ChatGPT Send is disabled. Check the draft.")
+            return
+        }
         guard gate.allowSend(now: now) else {
             status = "Send paused briefly after dictation or a previous send."
             return
         }
-        if keyboard(.send, pid: target.pid, composerFocused: focused) {
+        if let fallback {
+            guard target.pressDraftSend(fallback) else {
+                report("Send is covered or changed. Check the draft.")
+                return
+            }
+            draft = nil
+            status = "Send requested using the ChatGPT button."
+        } else if keyboard(.send, pid: target.pid, composerFocused: focused) {
             draft = nil
             status = "Send shortcut sent to ChatGPT."
         }

@@ -35,6 +35,7 @@ struct QueueMapping: Codable, Equatable {
 struct ComposerFields: Codable, Equatable {
     var identifiers: [String]
     var labels: [String]
+    var sendLabels: [String]?
 }
 
 struct MappingProfile: Codable, Equatable {
@@ -122,6 +123,14 @@ struct MappingProfile: Codable, Equatable {
             let names = composerFields.identifiers + composerFields.labels
             guard !names.isEmpty, names.count <= 64, names.allSatisfy({ !$0.isEmpty && $0.count < 120 })
             else { throw Invalid(reason: "Check the message field names.") }
+            if let labels = composerFields.sendLabels {
+                guard labels.count <= 32, labels.allSatisfy({ name in
+                    let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    return !normalized.isEmpty && normalized.count < 80
+                        && !["steer", "delete", "approve", "allow", "cancel", "transcribe", "stop", "run"]
+                            .contains(where: normalized.contains)
+                }) else { throw Invalid(reason: "Check the draft Send button names.") }
+            }
         }
         for (raw, labels) in dictationLabels {
             guard DictationButton(rawValue: raw) != nil,

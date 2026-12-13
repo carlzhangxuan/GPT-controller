@@ -29,9 +29,9 @@
   "queuedMessage": {
     "holdSendMilliseconds": 0,
     "activation": "click",
-    "steerLabels": ["Steer", "Steer message", "Steer queued message"],
+    "steerLabels": ["Steer", "Steer message", "Steer queued message", "Steer now"],
     "steerHelp": ["Submit without interrupting the model"],
-    "rowLabels": ["Delete queued message", "Queued message actions"]
+    "rowLabels": ["Delete queued message", "Queued message actions", "Edit queued message", "Remove queued message"]
   },
   "questionCard": {
     "fields": ["Type here", "Type something else", "Type your answer", "Write your answer", "Add a response", "Write your own answer", "Enter your answer", "Other", "Your answer", "Add a note", "Or write your own response", "No, and tell ChatGPT what to do differently"],
@@ -40,10 +40,11 @@
   },
   "composerFields": {
     "identifiers": ["prompt-textarea", "chat-input", "composer-input"],
-    "labels": ["Ask ChatGPT", "Message ChatGPT", "Ask anything", "Work on anything", "Do anything", "Ask Codex to do anything", "Add a follow-up", "Message Codex", "Prompt"]
+    "labels": ["Ask ChatGPT", "Message ChatGPT", "Ask anything", "Work on anything", "Do anything", "Ask Codex to do anything", "Add a follow-up", "Message Codex", "Prompt", "Follow up", "Ask for follow-up changes"],
+    "sendLabels": ["Send", "Send message", "Send prompt", "Submit prompt", "Queue message", "Queue prompt", "Queue", "发送", "发送消息"]
   },
   "dictationLabels": {
-    "start": ["Dictate","Dictate a message","Start dictation","Dictation"],
+    "start": ["Dictate","Dictate a message","Start dictation","Dictation","Dictate text","语音输入","听写"],
     "starting": ["Starting dictation; click to cancel","Starting dictation…"],
     "stop": ["Stop dictation","Finish dictation","Stop dictating"],
     "cancel": ["Cancel dictation"],

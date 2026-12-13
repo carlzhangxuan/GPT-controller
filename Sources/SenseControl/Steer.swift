@@ -118,13 +118,16 @@ extension Composer {
     }
     enum Preparation {
         case ready(SteerTarget)
-        case unavailable, disabled, busy, changed, obscured
+        case unavailable, missingControls, disabled, busy, changed, obscured
     }
 
     func prepareSteer(_ method: SteerActivation) -> Preparation {
         guard app.bundleIdentifier == profile.primaryBundle, hasOriginalWindow else { return .changed }
-        let actions = controls(queue: true).queuedActions
-        guard let action = actions.first else { return .unavailable }
+        let snapshot = controls(queue: true)
+        let actions = snapshot.queuedActions
+        guard let action = actions.first else {
+            return snapshot.editor == nil && snapshot.buttons.isEmpty ? .missingControls : .unavailable
+        }
         guard action.enabled else { return .disabled }
         guard !inspect().busy else { return .busy }
         guard hasOriginalWindow, isSteerButton(action.node) else { return .changed }
@@ -168,13 +171,28 @@ extension Composer {
         guard hasOriginalWindow, Self.read(action.node, kAXEnabledAttribute) as? Bool != false else {
             return false
         }
-        let labels = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
-            Self.read(action.node, $0) as? String
-        }
+        let labels = Controls.buttonNames(action.node) { Self.read($0, $1) }
         let current = Controls.Control(node: action.node, names: labels)
         let originals = profile.questions.actions.filter { action.matchesCardLabel([$0]) }
         guard current.matchesCardLabel(originals) else { return false }
         return clickButton(action.node, point: point)
+    }
+
+    // Only used when Return could not be targeted. Never send Return as a
+    // retry after an AX press, including when Electron times out.
+    func pressDraftSend(_ action: Controls.Control) -> Bool {
+        guard hasOriginalWindow, action.enabled, let frame = Self.controlFrame(action.node),
+            let point = ButtonPoint(bounds: frame, previous: .zero),
+            hitsButton(action.node, at: point.location),
+            Self.read(action.node, kAXEnabledAttribute) as? Bool == true,
+            Self.read(action.node, kAXRoleAttribute) as? String == kAXButtonRole,
+            let labels = profile.fields.sendLabels else { return false }
+        let current = Controls.Control(node: action.node,
+            names: Controls.buttonNames(action.node) { Self.read($0, $1) })
+        guard current.matchesCardLabel(labels.filter { action.matchesCardLabel([$0]) }), hasOriginalWindow
+        else { return false }
+        let result = AXUIElementPerformAction(action.node, kAXPressAction as CFString)
+        return result == .success || result == .cannotComplete
     }
 
     private func ownedHit(at point: CGPoint) -> AXUIElement? {
@@ -190,8 +208,8 @@ extension Composer {
     }
 
     private func isSteerButton(_ node: AXUIElement) -> Bool {
-        let label = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap { Self.read(node, $0) as? String }
-        return Controls.Control(node: node, names: label).matches(profile.steering.steerLabels)
+        let label = Controls.buttonNames(node) { Self.read($0, $1) }
+        return Controls.Control(node: node, names: label).matchesCardLabel(profile.steering.steerLabels)
             && Self.read(node, kAXEnabledAttribute) as? Bool != false
     }
 

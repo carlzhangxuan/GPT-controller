@@ -37,9 +37,31 @@ struct ChatControls<Node: Hashable> {
     var buttons = [Control]()
     var focused: Node?
     var answerField: Node?
+    var truncated = false
+    var blockedFocus = false
+    var otherFieldFocused: Bool {
+        fields.contains { $0.node == focused && $0.node != editor?.node }
+    }
 
     private var microphones: [Control] {
-        buttons.filter { $0.matches(profile.dictationLabels["start"] ?? []) }
+        buttons.filter { $0.matchesCardLabel(profile.dictationLabels["start"] ?? []) }
+    }
+
+    // Only the ordinary footer qualifies. A floating Send elsewhere in the
+    // window, a queue action and a Question button are never substitutes.
+    var draftSend: Control? {
+        guard !blockedFocus, !otherFieldFocused, question == nil, let labels = profile.fields.sendLabels, !labels.isEmpty,
+            microphones.count == 1, let mic = microphones.first?.frame, !mic.isEmpty,
+            fields.isEmpty || editor != nil else { return nil }
+        if let editor, !editor.grouped(with: microphones[0], sameLine: false) { return nil }
+        let choices = buttons.filter { button in
+            guard button.matchesCardLabel(labels), let rect = button.frame, !rect.isEmpty,
+                !button.matchesCardLabel(profile.steering.steerLabels + profile.steering.rowLabels),
+                abs(rect.midY - mic.midY) <= 14, (8...155).contains(rect.midX - mic.midX)
+            else { return false }
+            return true
+        }
+        return choices.count == 1 ? choices[0] : nil
     }
 
     var editor: Control? {
@@ -62,7 +84,7 @@ struct ChatControls<Node: Hashable> {
     var queuedActions: [Control] {
         let config = profile.steering
         let markers = buttons.filter { $0.matches(config.rowLabels) }
-        let actions = buttons.filter { $0.matches(config.steerLabels) }
+        let actions = buttons.filter { $0.matchesCardLabel(config.steerLabels) }
         guard !actions.isEmpty else { return [] }
         let fieldFrame = editor?.frame
         let micFrames = microphones.compactMap(\.frame)
@@ -79,7 +101,13 @@ struct ChatControls<Node: Hashable> {
             if markers.contains(where: { item.grouped(with: $0, sameLine: true) }) { return true }
             // A text-labelled Steer button above the editor is distinct from its
             // bottom-right submit icon even if all other row actions are hidden.
-            guard let rect = item.frame, let fieldFrame, !rect.isEmpty, !fieldFrame.isEmpty else { return false }
+            guard let rect = item.frame, !rect.isEmpty else { return false }
+            // Electron can temporarily omit the editable node after dictation.
+            // Only consider a labelled queue action clearly above a unique mic.
+            guard let fieldFrame, !fieldFrame.isEmpty else {
+                guard fields.isEmpty, micFrames.count == 1, let mic = micFrames.first else { return false }
+                return (55...340).contains(mic.midY - rect.midY) && abs(rect.midX - mic.midX) <= 210
+            }
             return rect.midY < fieldFrame.minY && fieldFrame.minY - rect.midY <= 340
                 && rect.midX >= fieldFrame.minX - 90 && rect.midX <= fieldFrame.maxX + 160
         }
@@ -92,80 +120,25 @@ struct ChatControls<Node: Hashable> {
 extension Composer {
     typealias Controls = ChatControls<AXUIElement>
 
-    // Search outward from the focused element, then from the bottom of the window.
-    // Use global AX coordinates only to compare controls, never to click a guessed point.
     func controls(queue: Bool) -> Controls {
-        var result = Controls(profile: profile)
-        guard hasOriginalWindow, let window else { return result }
-        let focus = Self.element(root, kAXFocusedUIElementAttribute)
-        result.focused = focus
-        result.answerField = answerField
-        let until = ProcessInfo.processInfo.systemUptime + (queue ? 0.32 : 0.19)
-        let cardLabels = queue ? [] : profile.questions.markers + profile.questions.actions
-        var visited = Set<AXUIElement>()
-        let names =
-            (profile.dictationLabels["start"] ?? [])
-            + (queue ? profile.steering.steerLabels + profile.steering.rowLabels : [])
-        var done: Bool { visited.count >= 600 || ProcessInfo.processInfo.systemUptime >= until }
-        func scan(_ node: AXUIElement, _ path: [AXUIElement]) {
-            guard !done, path.count < 42, visited.insert(node).inserted else { return }
-            let role = Self.read(node, kAXRoleAttribute) as? String
-            func strings(_ keys: [String]) -> [String] { keys.compactMap { Self.read(node, $0) as? String } }
-            if role == kAXButtonRole || role == "AXMenuButton" || role == kAXPopUpButtonRole {
-                var item = Controls.Control(
-                    node: node, names: strings([kAXDescriptionAttribute, kAXTitleAttribute]))
-                let cardControl = !queue && item.matchesCardLabel(cardLabels)
-                guard item.matches(names) || cardControl else { return }
-                item.ancestors = path
-                item.frame = Self.controlFrame(node)
-                if cardControl || (queue && item.matches(profile.steering.steerLabels)) {
-                    item.enabled = Self.read(node, kAXEnabledAttribute) as? Bool != false
-                    item.help = Self.read(node, kAXHelpAttribute) as? String ?? ""
-                }
-                result.buttons.append(item)
-                return
-            }
-            if role == kAXTextAreaRole || role == kAXTextFieldRole
-                || (role == kAXGroupRole && Self.read(node, "AXEditable") as? Bool == true)
-            {
-                let subrole = Self.read(node, kAXSubroleAttribute) as? String
-                guard subrole != "AXSecureTextField", subrole != "AXSearchField" else { return }
-                let titles = strings([
-                    "AXDOMIdentifier", kAXIdentifierAttribute, kAXPlaceholderValueAttribute,
-                    kAXDescriptionAttribute, kAXTitleAttribute,
-                ])
-                let item = Controls.Control(
-                    node: node, names: titles,
-                    enabled: Self.read(node, kAXEnabledAttribute) as? Bool != false, ancestors: path,
-                    frame: Self.controlFrame(node), multiline: role != kAXTextFieldRole)
-                result.fields.append(item)
-                return
-            }
-            if role == kAXStaticTextRole || role == kAXImageRole || role == "AXLink" || role == kAXToolbarRole {
-                return
-            }
-            guard let children = Self.read(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
-            for child in children.reversed().prefix(120) {
-                scan(child, path + [node])
-                if done { break }
-            }
+        guard hasOriginalWindow, let window else { return Controls(profile: profile) }
+        let until = ProcessInfo.processInfo.systemUptime + (queue ? 0.35 : 0.24)
+        let probes: [(CGFloat, CGFloat)] = [(0.53, 94), (0.61, 50), (0.45, 166)]
+        lazy var bounds = Self.controlFrame(window)
+        func hint(_ index: Int) -> AXUIElement? {
+            guard probes.indices.contains(index), let rect = bounds, rect.width >= 260, rect.height >= 180
+            else { return nil }
+            let (x, inset) = probes[index]
+            var hit: AXUIElement?
+            let result = AXUIElementCopyElementAtPosition(
+                root, Float(rect.minX + rect.width * x), Float(rect.maxY - inset), &hit)
+            return result == .success ? hit : nil
         }
-        if var current = focus {
-            for _ in 0..<10 {
-                guard !done, let parent = Self.element(current, kAXParentAttribute), !CFEqual(parent, root) else {
-                    break
-                }
-                scan(parent, [])
-                if CFEqual(parent, window)
-                    || (queue ? result.queuedAction != nil : result.question?.action != nil)
-                {
-                    break
-                }
-                current = parent
-            }
-        }
-        if !done && (queue ? result.queuedAction == nil : result.question?.action == nil) { scan(window, []) }
-        return result
+        return Controls.scan(
+            profile: profile, queue: queue, window: window,
+            focus: Self.element(root, kAXFocusedUIElementAttribute), answer: answerField,
+            hint: hint, attribute: { Self.read($0, $1) },
+            frame: Self.controlFrame, expired: { ProcessInfo.processInfo.systemUptime >= until })
     }
 
     func focusEditor(using existing: Controls? = nil) -> Bool {
@@ -178,7 +151,7 @@ extension Composer {
         }
         let candidate = answeringQuestion ? card?.field : snapshot.editor
         guard let editor = candidate, hasOriginalWindow else { return false }
-        if snapshot.focused == editor.node { return true }
+        if snapshot.focused == editor.node && editorIsFocused(editor.node) { return true }
         AXUIElementSetAttributeValue(editor.node, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         return editorIsFocused(editor.node)
     }

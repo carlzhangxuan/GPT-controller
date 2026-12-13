@@ -34,7 +34,11 @@ extension ChatControls {
         let actions = buttons.filter { $0.matchesCardLabel(q.actions) }
         let ordinary = profile.fields.identifiers + profile.fields.labels
         let mics = buttons.filter { $0.matches(profile.dictationLabels["start"] ?? []) }
-        let focusedField = fields.first { $0.node == focused && $0.enabled && !$0.matches(ordinary) }
+        let composer = editor
+        func ordinaryField(_ field: Control) -> Bool {
+            field.matches(ordinary) || (field.node == composer?.node && !inputs.contains { $0.node == field.node })
+        }
+        let focusedField = fields.first { $0.node == focused && $0.enabled && !ordinaryField($0) }
 
         func sameFooter(_ a: Control, _ b: Control) -> Bool {
             if let x = a.frame, let y = b.frame {
@@ -57,9 +61,9 @@ extension ChatControls {
             let active = focusedField.flatMap { byField($0, button) ? $0 : nil }
             let normalSend =
                 mics.contains { sameFooter($0, button) }
-                && fields.contains { $0.matches(ordinary) && byField($0, button) }
+                && fields.contains { ordinaryField($0) && byField($0, button) }
             guard !normalSend && (namedField != nil || marker) else { return nil }
-            let adjacent = fields.filter { $0.enabled && !$0.matches(ordinary) && byField($0, button) }
+            let adjacent = fields.filter { $0.enabled && !ordinaryField($0) && byField($0, button) }
             let field = namedField ?? active ?? (adjacent.count == 1 ? adjacent.first : nil)
             return QuestionCard(field: field, action: button)
         }
@@ -73,7 +77,7 @@ extension ChatControls {
         }
         // Some cards replace Skip with Submit when a free-form answer is entered.
         let nearMarker = fields.filter { field in
-            field.enabled && !field.matches(ordinary) && markers.contains { byField(field, $0) }
+            field.enabled && !ordinaryField(field) && markers.contains { byField(field, $0) }
         }
         if let active = nearMarker.first(where: { $0.node == focused })
             ?? (nearMarker.count == 1 ? nearMarker.first : nil)
