@@ -175,4 +175,104 @@ final class ChatScanTests: XCTestCase {
         XCTAssertTrue(chat.snapshot().otherFieldFocused)
         XCTAssertNil(chat.snapshot().draftSend)
     }
+
+    func testSameEditorSurvivesDictationToolbarRepaint() {
+        let chat = Chat()
+        chat.focus = 5
+        let remembered = chat.snapshot().editor?.node
+        XCTAssertEqual(remembered, 5)
+        chat.nodes[7]?["AXHelp"] = "Finishing dictation"
+        var snapshot = chat.snapshot()
+        XCTAssertNil(snapshot.editor)
+        snapshot.verifiedEditor = remembered
+        XCTAssertEqual(snapshot.editor?.node, 5)
+        XCTAssertFalse(snapshot.otherFieldFocused)
+        snapshot.focused = 13
+        XCTAssertNil(snapshot.editor)
+        snapshot.focused = 5
+        snapshot.fields[0].enabled = false
+        XCTAssertNil(snapshot.editor)
+    }
+
+    func testRememberedEditorCannotOverrideQuestionOrSearch() {
+        let chat = Chat()
+        chat.focus = 5
+        chat.nodes[7]?["AXHelp"] = "Finishing dictation"
+        chat.nodes[5]?["AXPlaceholderValue"] = "Type your answer"
+        var card = chat.snapshot()
+        card.verifiedEditor = 5
+        XCTAssertNil(card.editor)
+        XCTAssertNotNil(card.question)
+        chat.nodes[5]?["AXSubrole"] = "AXSearchField"
+        var search = chat.snapshot()
+        search.verifiedEditor = 5
+        XCTAssertNil(search.editor)
+    }
+
+    func testOnlySeparateTapAfterReleaseOnKnownDraftCanWait() throws {
+        func tap(_ phase: VoicePhase, editor: Int? = 5, question: Bool = false, hold: Int = 0) -> ChatSend<Int>? {
+            ChatSend(afterRelease: 1, phase: phase, editor: editor, question: question, hold: hold)
+        }
+        XCTAssertNil(tap(.idle))
+        XCTAssertNil(tap(.opening))
+        XCTAssertNil(tap(.listening))
+        XCTAssertNil(tap(.finishing, editor: nil))
+        XCTAssertNil(tap(.finishing, question: true))
+        XCTAssertNil(tap(.finishing, hold: 500))
+        var request = try XCTUnwrap(tap(.finishing))
+        XCTAssertTrue(request.deferred)
+        let chat = Chat()
+        chat.focus = 5
+        XCTAssertTrue(request.bind(chat.snapshot()))
+        chat.focus = 2
+        XCTAssertFalse(request.bind(chat.snapshot()))
+        chat.focus = 5
+        chat.nodes[5]?["AXSubrole"] = "AXSecureTextField"
+        XCTAssertFalse(request.bind(chat.snapshot()))
+    }
+
+    func testRechecksHaveOneDeadlineAndCannotTargetAnotherEditor() throws {
+        let chat = Chat()
+        chat.focus = 5
+        chat.nodes[8]?["AXEnabled"] = false
+        var tap = try XCTUnwrap(ChatSend(afterRelease: 10, phase: .finishing, editor: 5, question: false, hold: 0))
+        XCTAssertEqual(chat.snapshot().draftSend?.enabled, false)
+        XCTAssertNil(tap.retry(at: 11.99))
+        for index in 1...4 {
+            tap = try XCTUnwrap(tap.retry(at: 10 + 0.2 * Double(index)))
+            XCTAssertEqual(tap.deadline, 12)
+            XCTAssertTrue(tap.bind(chat.snapshot()))
+        }
+        XCTAssertNil(tap.retry(at: 11))
+        chat.nodes[8]?["AXEnabled"] = true
+        XCTAssertEqual(chat.snapshot().draftSend?.enabled, true)
+        var changed = chat.snapshot()
+        changed.fields = [.init(node: 33, names: ["prompt-textarea"])]
+        changed.focused = 33
+        XCTAssertFalse(tap.bind(changed))
+    }
+
+    func testOrdinarySendRetryCannotSwitchToQuestionOrNewEditor() throws {
+        let chat = Chat()
+        chat.focus = 5
+        chat.nodes[8]?["AXEnabled"] = false
+        var request = ChatSend<Int>(now: 0)
+        XCTAssertTrue(request.bind(chat.snapshot()))
+        var retry = try XCTUnwrap(request.retry(at: 0.3))
+        var question = Snapshot(profile: .builtIn)
+        question.fields = [.init(node: 23, names: ["Type your answer"])]
+        question.focused = 23
+        XCTAssertNotNil(question.question)
+        XCTAssertFalse(retry.bind(question))
+        var other = chat.snapshot()
+        other.fields = [.init(node: 66, names: ["prompt-textarea"])]
+        other.focused = 66
+        XCTAssertFalse(retry.bind(other))
+        chat.nodes[8]?["AXEnabled"] = true
+        XCTAssertTrue(retry.bind(chat.snapshot()))
+
+        var card = ChatSend<Int>(now: 2)
+        XCTAssertTrue(card.bind(question))
+        XCTAssertFalse(card.bind(chat.snapshot()))
+    }
 }

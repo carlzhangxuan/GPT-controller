@@ -45,6 +45,7 @@ final class Composer {
     let window: AXUIElement?
     var answeringQuestion = false
     var answerField: AXUIElement?
+    var verifiedEditor: AXUIElement?
     private var buttons: [DictationButton: AXUIElement] = [:]
     private let shortcut: Shortcut?
     private let mode: TriggerMode

@@ -31,7 +31,7 @@ Voice Input uses the Mac default microphone and [Apple on-device recognition](ht
 1. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
 2. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
-3. Tap **×** to send. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
+3. Tap **×** to send. With the default mapping, a tap just after release can wait up to two seconds for the same focused ChatGPT draft. If the editor changes or Send stays disabled, review the draft and try again. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
 
 ## Check your microphone
 
