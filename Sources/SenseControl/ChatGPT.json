@@ -7,9 +7,9 @@
   "classicVoiceMode": "buttons",
   "buttons": {
     "r2": "talk", "cross": "send", "circle": "cancel", "square": "steer",
-    "triangle": "lineBreak", "l1": "undo", "l2": "modelLayer", "r1": "click",
+    "triangle": "lineBreak", "l1": "none", "l2": "modelLayer", "r1": "click",
     "touch": "open", "up": "up", "down": "down", "left": "left", "right": "right",
-    "l3": "pointer", "r3": "none", "options": "none", "create": "none"
+    "l3": "pointer", "r3": "none", "options": "none", "create": "undo"
   },
   "shortcuts": {
     "talk": "Cmd+Shift+D", "send": "Return", "cancel": "Esc",

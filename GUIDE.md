@@ -14,7 +14,19 @@ People using 1.10.0 or earlier need to [download the update-enabled version](htt
 
 New installations start with **General Input**, the system-wide profile. Upgrades keep your last selection, language and custom mappings. Release held buttons, then choose **ChatGPT**, **Google Meet**, **General Input** or **Apple Music** from **Profile** at the top right. The same choices appear in the menu bar even when the panel is closed.
 
-Choose **Off** to stop shortcuts, temporary button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
+### Controller shortcuts
+
+Close the window and leave Sense Control running in the menu bar. Hold **L1** for 0.45 seconds to show the wheel over the current app. Choose a direction with the D-pad or left stick, then release **L1** to switch. Release without choosing to keep the current profile. A checkmark identifies the active profile. The wheel leaves focus in the current app.
+
+| ↑ | → | ↓ | ← | ○ |
+| --- | --- | --- | --- | --- |
+| ChatGPT | Google Meet | General Input | Apple Music | Off |
+
+Press **Options** to bring up **Overview**. In **Global Settings → General → Controller shortcuts**, change either button or choose **None** to release it. Picking the other shortcut’s button swaps the two. The four directions stay available for navigation. If **○** is reserved, the wheel shows a different button for Off.
+
+These shortcuts take priority over all app profiles, including imported mappings. **Mapping** marks the buttons as **Global**. Existing assignments become available again when you release the button in General. Both shortcuts work in **Off**. Quit Sense Control to stop them entirely.
+
+Choose **Off** to pause app shortcuts, temporary desktop button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
 In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
@@ -73,12 +85,12 @@ Meet colors require a recognized microphone control in the selected meeting with
 
 ## Apple Music
 
-Select **Apple Music** and press **Options** on the controller or click **Open Music** to bring the Mac Music app forward. Opening Music does not send a play command. Playback controls use [Apple’s Music shortcuts](https://support.apple.com/guide/music/keyboard-shortcuts-mus1019/mac). Leave the search field or finish editing before using them.
+Select **Apple Music** and press **R3** on the controller or click **Open Music** to bring the Mac Music app forward. Opening Music does not send a play command. Playback controls use [Apple’s Music shortcuts](https://support.apple.com/guide/music/keyboard-shortcuts-mus1019/mac). Leave the search field or finish editing before using them.
 
 | Action | DualSense | Keyboard | Mouse |
 | --- | --- | --- | --- |
 | Play or pause | × | ⌃⌥Space | Middle click |
-| Previous / next track | L1 / R1 or ← / → | ⌃⌥← / ⌃⌥→ | Back / Forward |
+| Previous / next track | ← / → | ⌃⌥← / ⌃⌥→ | Back / Forward |
 | Music volume up / down | ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | — |
 | Seek backward / forward | L2 / R2 | — | — |
 | Stop / show current song | ○ / △ | — | — |
@@ -147,7 +159,7 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 | Tap □ | Steer the queued message | Steer button |
 | ○ | Cancel the current recording, or escape | Cancel dictation or Esc |
 | △ | New line | Shift + Return |
-| L1 | Undo | ⌘Z |
+| Create | Undo | ⌘Z |
 | D-pad | Navigate in ChatGPT | Arrow keys |
 | Press L2 | Open effort | ⌃⇧M |
 | ↑ in effort | Open the model list when supported | Activate the model switch |
@@ -155,7 +167,7 @@ With **Bring ChatGPT forward from other apps** enabled, □ can restore a runnin
 | L3 + right stick | Scroll vertically | Scroll wheel |
 | L3 + R1 | Click inside ChatGPT | Left mouse button |
 | Touchpad button | Hold for 0.8 seconds to open the selected app | App activation |
-| R3, Create, Options | Unassigned | — |
+| R3 | Unassigned | — |
 
 Some ChatGPT versions open the effort panel but ignore arrow keys. Check the current selection in ChatGPT before confirming.
 
@@ -169,7 +181,7 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and selec
 | --- | --- | --- |
 | Tap R1 | Toggle microphone (⌘D) | Toggle microphone (⌘D) |
 | Hold R2 | Unmute while held | Unmute while held |
-| Tap L1 | Toggle camera (⌘E) | Toggle camera (⌘E) |
+| Tap Create | Toggle camera (⌘E) | Toggle camera (⌘E) |
 | Hold L2 | Show video while held | Show video while held |
 | Tap △ | Check the mic selected in Meet or open the input menu | Open Meet audio settings |
 | Hold × for one second | **Join now** or **Ask to join**. Release early to cancel. | No action |

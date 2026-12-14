@@ -13,6 +13,22 @@ public final class ControllerHub {
     private var observations: [NSObjectProtocol] = []
     private var inputs: [(PadKey, GCControllerButtonInput)] = []
 
+    // Create can be bound to a system long press. Ask for immediate input
+    // only while the user reserves such a button for a global shortcut.
+    private var gestureDefaults: [PadKey: GCControllerElement.SystemGestureState] = [:]
+    public func reserveButtons(_ keys: Set<PadKey>) {
+        for (key, button) in inputs {
+            if keys.contains(key) {
+                if gestureDefaults[key] == nil, button.isBoundToSystemGesture {
+                    gestureDefaults[key] = button.preferredSystemGestureState
+                    button.preferredSystemGestureState = .disabled
+                }
+            } else if let original = gestureDefaults.removeValue(forKey: key) {
+                button.preferredSystemGestureState = original
+            }
+        }
+    }
+
     public func start() {
         GCController.shouldMonitorBackgroundEvents = true
         let center = Foundation.NotificationCenter.default
@@ -83,6 +99,7 @@ public final class ControllerHub {
         return list
     }
     func detach() {
+        reserveButtons([])
         lightBar?.apply(nil)
         lightBar = nil
         for (_, button) in inputs { button.valueChangedHandler = nil }

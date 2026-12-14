@@ -133,7 +133,7 @@ struct ChatKeymap {
         return overrides[action] == nil ? (prefs.importedProfile == nil ? "Default" : "Profile") : "Detected"
     }
     func matches(_ query: String, key: PadKey, prefs: Preferences) -> Bool {
-        let action = prefs[key]
+        let action = prefs.activeAction(for: key)
         let shortcut = action.musicShortcut ?? shortcut(action == .modelLayer ? .effortPicker : action, prefs)
         let aliases: [PadAction: String] = prefs.application == .voiceInput ? [
             .talk: "Apple voice input speech recognition mic microphone talk dictate dictation",
@@ -171,6 +171,13 @@ struct ChatKeymap {
             )
             .filter { !$0.isWhitespace && $0 != "+" }
         }
+        if let title = prefs.globalShortcuts.title(for: key) {
+            let aliases = key == prefs.globalShortcuts.wheel
+                ? "hold switch profiles d-pad left stick" : "press show panel sense control"
+            let term = normalize(query)
+            return term.isEmpty || [title, "global", aliases, key.name, key.rawValue, key == .cross ? "x" : ""]
+                .contains { normalize($0).contains(term) }
+        }
         var values = [
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
             aliases[action] ?? "", key == .cross ? "x" : "",
@@ -189,10 +196,10 @@ struct ChatKeymap {
 
 extension Preferences {
     mutating func moveDictation(to key: PadKey) {
-        guard application.accepts(.talk) else { return }
+        guard application.accepts(.talk), !globalShortcuts.reserves(key) else { return }
         let previous = self[key]
         guard previous != .talk else { return }
-        if let old = PadKey.allCases.first(where: { self[$0] == .talk }) { self[old] = previous }
+        if let old = PadKey.allCases.first(where: { activeAction(for: $0) == .talk }) { self[old] = previous }
         self[key] = .talk
     }
     mutating func setShortcut(_ shortcut: Shortcut?, for action: PadAction) {

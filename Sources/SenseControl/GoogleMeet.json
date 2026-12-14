@@ -4,8 +4,8 @@
   "name": "Google Meet",
   "buttons": {
     "r2": "meetHoldMic", "cross": "meetJoin", "circle": "none", "square": "none",
-    "triangle": "meetCheck", "l1": "meetCamera", "l2": "meetHoldCamera", "r1": "meetMic",
+    "triangle": "meetCheck", "l1": "none", "l2": "meetHoldCamera", "r1": "meetMic",
     "touch": "none", "up": "none", "down": "none", "left": "none", "right": "none",
-    "l3": "none", "r3": "none", "options": "none", "create": "none"
+    "l3": "none", "r3": "none", "options": "none", "create": "meetCamera"
   }
 }

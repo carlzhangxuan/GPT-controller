@@ -9,6 +9,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var item: NSStatusItem!
     private let menu = NSMenu()
     private let updates = AppUpdates()
+    private let profileWheel = ProfileWheelOverlay()
     init(service: Service) {
         self.service = service
         super.init()
@@ -46,6 +47,16 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         menu.delegate = self
         item.menu = menu
         service.updateIcon = { [weak self] in self?.icon() }
+        service.showOverview = { [weak self] in self?.show() }
+        service.updateWheel = { [weak self] wheel in
+            guard let self else { return }
+            guard wheel.visible, let trigger = wheel.trigger else {
+                self.profileWheel.hide()
+                return
+            }
+            self.profileWheel.show(current: self.service.prefs.controlSelection, highlighted: wheel.highlighted,
+                trigger: trigger, offKey: self.service.prefs.globalShortcuts.offKey)
+        }
         service.start()
         updates.start(item: item)
         icon()
@@ -106,7 +117,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         add("Quit Sense control", #selector(quit), "q")
     }
     // Keep unsaved shortcut edits and modal profile imports on their original profile.
-    private var canSelectProfile: Bool { service.editing == nil && NSApp?.modalWindow == nil }
+    private var canSelectProfile: Bool { service.canSelectProfile }
     @objc private func selectProfile(_ sender: NSMenuItem) {
         guard canSelectProfile, let id = sender.representedObject as? String,
             let profile = ControlSelection(rawValue: id), service.prefs.controlSelection != profile
@@ -126,6 +137,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     @objc private func show() {
         service.refresh()
         NSApp.activate(ignoringOtherApps: true)
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
         panel.makeKeyAndOrderFront(nil)
         service.refreshInputs(force: true)
     }
