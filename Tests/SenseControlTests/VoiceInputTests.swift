@@ -67,6 +67,58 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(keys, [.send])
     }
 
+    func testOnlyOriginalGeneralInputSourceCanFinishDictation() {
+        let input = session()
+        let sources: [ChatInput] = [.pad(.r2), .desktop(.key(2)), .desktop(.mouse(2)), .desktop(.mouse(3))]
+        for (index, owner) in sources.enumerated() {
+            stream.complete = nil
+            input.press(source: owner, action: .talk, language: .english)
+            stream.report?(.ready)
+            stream.caption("draft \(index)")
+            for other in sources where other != owner {
+                input.press(source: other, action: .talk, language: .chinese)
+                input.release(source: other)
+                input.press(source: other, action: .send, language: .english)
+                XCTAssertNil(stream.complete)
+                XCTAssertEqual(input.phase, .listening)
+            }
+            input.release(source: owner)
+            XCTAssertEqual(input.phase, .finishing)
+            input.cancelDesktopHold()
+            stream.complete?()
+            XCTAssertEqual(input.phase, .idle)
+            XCTAssertEqual(inserted.count, index + 1)
+            XCTAssertEqual(inserted.last, "draft \(index)")
+        }
+        XCTAssertTrue(keys.isEmpty)
+    }
+
+    func testDesktopReconfigurationDiscardsOnlyUnreleasedDesktopSpeech() {
+        let input = session()
+        for trigger in [DesktopTrigger.mouse(2), .key(2)] {
+            input.press(source: .desktop(trigger), action: .talk, language: .english)
+            if trigger == .mouse(2) { stream.report?(.ready) }
+            stream.caption("unreleased")
+            let late = stream.report
+            input.cancelDesktopHold()
+            late?(.ready)
+            input.release(source: .desktop(trigger))
+            XCTAssertEqual(input.phase, .idle)
+            XCTAssertNil(stream.complete)
+        }
+        XCTAssertEqual(stream.stops, 2)
+        XCTAssertTrue(inserted.isEmpty)
+        input.press(.r2, action: .talk, language: .english)
+        stream.report?(.ready)
+        stream.caption("controller")
+        input.cancelDesktopHold()
+        XCTAssertEqual(input.phase, .listening)
+        input.release(.r2)
+        stream.complete?()
+        XCTAssertEqual(inserted, ["controller"])
+        XCTAssertTrue(keys.isEmpty)
+    }
+
     func testFocusChangesAtStartReleaseAndFinalRevisionDiscardSpeech() {
         let input = session()
         for stage in [VoicePhase.opening, .listening, .finishing] {

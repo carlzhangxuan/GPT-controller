@@ -3,8 +3,10 @@ import SwiftUI
 
 struct ControllerOverview: View {
     @ObservedObject var display: ControllerDisplay
+    @ObservedObject var lightBar: ControllerLight
     let keys: Set<PadKey>
     let connected: Bool
+    let settings: () -> Void
     @State private var showDetails = false
     @State private var showColors = false
     @AppStorage("showControllerProductPhoto") private var showProductPhoto = false
@@ -19,6 +21,7 @@ struct ControllerOverview: View {
     }
     private var activePose: PadPose {
         var pose = display.pose(keys: keys, connected: connected)
+        pose.lightBar = lightBar.color ?? lightBar.originalColor ?? .zero
         pose.angles = rotation(drag)
         pose.reduceMotion = reduceMotion
         return pose
@@ -71,7 +74,7 @@ struct ControllerOverview: View {
                                             .background(Color(nsColor: .controlBackgroundColor))
                                             .accessibilityLabel("PlayStation product photo of " + finish.name)
                                     }
-                                }.id(finish.id).opacity(idle ? 1 : 0)
+                                }.id(finish.id).opacity(idle && !lightBar.testing ? 1 : 0)
                             }
                         }
                 }
@@ -107,10 +110,10 @@ struct ControllerOverview: View {
                     Button("Auto") { display.manual = nil }.buttonStyle(.link)
                 }
                 Spacer(minLength: 3)
-                if let firmware = display.info?.firmware {
-                    Text("FW " + firmware).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        .fixedSize().help("Firmware version")
-                }
+                Button(action: settings) {
+                    Label(lightBar.status, systemImage: "light.strip.2")
+                }.buttonStyle(.link).help("Light bar · Global Settings")
+                    .accessibilityLabel("Light bar · " + lightBar.status)
                 if finish != nil {
                     Button {
                         angles = .zero
@@ -192,6 +195,39 @@ struct ControllerOverview: View {
             )
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.font(.callout).padding(16).frame(width: 322)
+    }
+}
+
+struct ControllerSettingsPreview: View {
+    @ObservedObject var display: ControllerDisplay
+    @ObservedObject var light: ControllerLight
+    let keys: Set<PadKey>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pose: PadPose {
+        var value = display.pose(keys: keys, connected: true)
+        value.lightBar = light.color ?? light.originalColor ?? .zero
+        value.reduceMotion = reduceMotion
+        return value
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(display.model.rawValue).font(.system(size: 20, weight: .semibold, design: .rounded))
+            Circle().fill(Color.connected).frame(width: 7, height: 7)
+            Text(display.info?.transport ?? "Connected").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            if let finish = display.finish {
+                Circle().fill(finish.swatch).frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(.primary.opacity(0.2)))
+                Text(finish.name).font(.callout)
+            }
+        }
+        Color.clear.overlay {
+            if display.visible {
+                PadImage(pose: pose).shadow(color: .black.opacity(0.16), radius: 6, y: 4)
+            }
+        }
     }
 }
 

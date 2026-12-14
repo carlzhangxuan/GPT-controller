@@ -287,6 +287,27 @@ final class MeetRoomTests: XCTestCase {
         }
     }
 
+    func testDesktopJoinRequiresSameSourceAndDiscardsStaleTimers() throws {
+        let room = try XCTUnwrap(page([mic, camera, join]))
+        var hold = TimedPressBySource<ChatInput, Page>()
+        let key = ChatInput.desktop(.key(3)), mouse = ChatInput.desktop(.mouse(3))
+        let canceled = hold.begin(key, now: 0, duration: 1, context: room)
+        XCTAssertNil(hold.release(.pad(.cross), now: 0.1))
+        hold.cancel()
+        XCTAssertNil(hold.release(key, now: 1))
+        let current = hold.begin(mouse, now: 2, duration: 1, context: room)
+        XCTAssertNil(hold.timeout(canceled))
+        XCTAssertNil(hold.release(key, now: 3))
+        XCTAssertNil(hold.release(.pad(.cross), now: 3))
+        let result = try XCTUnwrap(hold.release(mouse, now: 3))
+        XCTAssertEqual(result.gesture, .hold)
+        XCTAssertEqual(result.context.plan(.meetJoin), .press(join))
+        XCTAssertNil(hold.timeout(current))
+        let early = hold.begin(key, now: 4, duration: 1, context: room)
+        XCTAssertEqual(hold.release(key, now: 4.9)?.gesture, .tap)
+        XCTAssertNil(hold.timeout(early))
+    }
+
     func testCrossHoldOnlyResolvesOnceEvenWithLateTimer() throws {
         let room = try XCTUnwrap(page([mic, camera, join]))
         var hold = TimedPress<Page>()

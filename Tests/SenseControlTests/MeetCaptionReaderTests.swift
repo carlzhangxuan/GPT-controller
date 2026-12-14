@@ -11,6 +11,7 @@ final class MeetCaptionReaderTests: XCTestCase {
         var url = URL(string: "https://meet.google.com/abc-defg-hij?authuser=1")!
         var visitedText = [Int]()
         var ccValueReads = 0
+        var microphoneOn: Bool?
         var visitedChildren = Set<Int>()
         var hidden = Set<Int>()
         var offscreen = Set<Int>()
@@ -53,6 +54,7 @@ final class MeetCaptionReaderTests: XCTestCase {
                 window: { self.window }, address: { _ in self.url }, attribute: attribute, frame: frame)
             XCTAssertTrue(result.rows.isEmpty)
             XCTAssertTrue(visitedText.isEmpty)
+            microphoneOn = result.microphoneOn
             return result.stage
         }
 
@@ -71,6 +73,82 @@ final class MeetCaptionReaderTests: XCTestCase {
             nodes[3]?["AXChildren"] = [5, 6]
             nodes[6] = ["AXRole": role, "AXDescription": name]
         }
+
+        func mic(_ name: String) {
+            nodes[3]?["AXChildren"] = [5, 7]
+            nodes[7] = ["AXRole": "AXButton", "AXDescription": name, "AXEnabled": true]
+        }
+    }
+
+    func testMicrophoneProbeFollowsLocalizedActionsWithoutReadingCaptions() throws {
+        let page = Page()
+        page.nodes[3] = ["AXRole": "AXRegion", "AXTitle": "通话控件"]
+        for (name, expected) in [
+            ("Turn on microphone (⌘ + D)", false), ("关闭麦克风（⌘D）", true),
+            ("开启麦克风", false), ("マイクをオフにする", true),
+        ] {
+            page.mic(name)
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertEqual(page.microphoneOn, expected)
+        }
+        page.nodes[2]?["AXChildren"] = [3]
+        page.nodes[7]?["AXDescription"] = nil
+        page.nodes[7]?["AXHelp"] = "Unmute microphone"
+        XCTAssertEqual(try page.probe(), .captionsUnknown)
+        XCTAssertEqual(page.microphoneOn, false)
+        XCTAssertFalse(page.visitedChildren.contains(4))
+        XCTAssertTrue(page.visitedText.isEmpty)
+    }
+
+    func testMicrophoneProbeAllowsPreviewControlsAndRejectsParticipantButtons() throws {
+        let page = Page()
+        page.mic("Turn off microphone")
+        page.nodes[3]?["AXRole"] = "AXGroup"
+        page.nodes[5]?["AXDescription"] = "立即加入"
+        XCTAssertEqual(try page.probe(), .preview)
+        XCTAssertEqual(page.microphoneOn, true)
+        page.nodes[5]?["AXDescription"] = "Leave call"
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertNil(page.microphoneOn)
+        page.nodes[3]?["AXRole"] = "AXToolbar"
+        page.nodes[3]?["AXChildren"] = [7]
+        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertNil(page.microphoneOn)
+        page.nodes[3]?["AXChildren"] = [5, 7, 8]
+        page.nodes[8] = ["AXRole": "AXButton", "AXTitle": "Join now"]
+        XCTAssertEqual(try page.probe(), .unavailable)
+        XCTAssertNil(page.microphoneOn)
+    }
+
+    func testMicrophoneProbeDropsStaleAmbiguousOrUnavailableControls() throws {
+        let page = Page()
+        page.mic("Turn on microphone")
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertEqual(page.microphoneOn, false)
+        for (key, value) in [
+            ("AXEnabled", false), ("AXEditable", true), ("AXRole", "AXPopUpButton"),
+            ("AXTitle", "Audio settings"), ("AXHelp", "Mute microphone"),
+        ] as [(String, Any)] {
+            page.mic("Turn on microphone")
+            page.nodes[7]?[key] = value
+            XCTAssertEqual(try page.probe(), .ready)
+            XCTAssertNil(page.microphoneOn)
+        }
+        page.mic("Turn on microphone")
+        page.offscreen.insert(7)
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertNil(page.microphoneOn)
+        page.offscreen.remove(7)
+        page.hidden.insert(7)
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertNil(page.microphoneOn)
+        page.hidden.remove(7)
+        page.nodes[3]?["AXChildren"] = [5, 7, 8]
+        page.nodes[8] = page.nodes[7]
+        XCTAssertEqual(try page.probe(), .ready)
+        XCTAssertNil(page.microphoneOn)
+        XCTAssertTrue(page.visitedText.isEmpty)
+        XCTAssertFalse(page.visitedChildren.contains(4))
     }
 
     func testProbeReadsOnlyMetadataAndNeverBindsOrOpensThePanel() throws {

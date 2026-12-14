@@ -78,8 +78,8 @@ final class ApplicationProfileTests: XCTestCase {
         p.setShortcut(Shortcut(accelerator: "Cmd+Return"), for: .send)
         p.holdSendMilliseconds = 500
         p.application = .voiceInput
-        XCTAssertEqual(p.application.fileName, "VoiceInput.json")
-        XCTAssertEqual(p.mappingName, "Voice Input")
+        XCTAssertEqual(p.application.fileName, "GeneralInput.json")
+        XCTAssertEqual(p.mappingName, "General Input")
         XCTAssertEqual(p.application.actions, [.none, .talk, .send, .up, .down, .left, .right])
         let defaults: [PadKey: PadAction] = [
             .r2: .talk, .cross: .send, .up: .up, .down: .down, .left: .left, .right: .right,
@@ -101,6 +101,37 @@ final class ApplicationProfileTests: XCTestCase {
         p[.cross] = .steer
         XCTAssertEqual(p[.r2], .talk)
         XCTAssertEqual(p[.cross], .send)
+    }
+
+    func testGeneralInputAcceptsLegacyProfilesAndPreservesCustomNames() throws {
+        var p = Preferences()
+        p.application = .voiceInput
+        p.voiceLanguage = .japanese
+        p[.r2] = .left
+        var legacy = VoiceInputMapping.builtIn
+        legacy.name = "Voice Input"
+        legacy.buttons["l1"] = .talk
+        p.importedVoice = legacy
+        let saved = try JSONEncoder().encode(p)
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertEqual(stored["selectedApplication"] as? String, "voiceInput")
+        p = try JSONDecoder().decode(Preferences.self, from: saved)
+        XCTAssertEqual(p.application, .voiceInput)
+        XCTAssertEqual(p.application.name, "General Input")
+        XCTAssertEqual(p.activityName, "General Input")
+        XCTAssertEqual(p.mappingName, "General Input")
+        XCTAssertEqual(p.voiceLanguage, .japanese)
+        XCTAssertEqual(p[.l1], .talk)
+        XCTAssertEqual(p[.r2], .left)
+        try p.importActiveProfile(JSONEncoder().encode(legacy))
+        let exported = try VoiceInputMapping.decode(p.exportActiveProfile())
+        XCTAssertEqual(exported.name, "General Input")
+        XCTAssertEqual(exported.application.rawValue, "voiceInput")
+        XCTAssertEqual(exported.buttons["l1"], .talk)
+        XCTAssertEqual(exported.buttons["r2"], .left)
+        legacy.name = "Voice Input for Terminal"
+        try p.importActiveProfile(JSONEncoder().encode(legacy))
+        XCTAssertEqual(p.mappingName, legacy.name)
     }
 
     func testVoiceLanguageAndRemapsSurviveUpgradeAndProfileSwitches() throws {

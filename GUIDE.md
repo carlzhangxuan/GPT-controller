@@ -1,10 +1,10 @@
 # Sense control guide
 
-[ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [Voice Input](#voice-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
+[Devices](#input-devices) · [ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [General Input](#general-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
 
 ## Updates and launch at login
 
-The controller menu and **Settings** show the installed version and build number. In Settings, select **Launch at login** to start Sense control when you sign in to this Mac. It starts off unchecked. If macOS requests approval, follow **Approve in Settings…** to Login Items.
+The menu bar and **Global Settings → General** show the installed version and build number. Under **General**, select **Launch at login** to start Sense control when you sign in to this Mac. It starts off unchecked. If macOS requests approval, follow **Approve in Settings…** to Login Items.
 
 Starting with 1.11.0, the GitHub build checks once a day for a signed update and downloads it in the background. Quit Sense control from its menu to install a ready update. Closing the panel leaves the app running. Turn off **Install updates on quit** to review updates before installing. You can also turn off automatic checks and use **Check for Updates…** manually. These settings apply to every profile.
 
@@ -12,17 +12,71 @@ People using 1.10.0 or earlier need to [download the update-enabled version](htt
 
 ## Select a profile
 
-Click the controller icon in the Mac menu bar, then choose **ChatGPT**, **Google Meet** or **Voice Input** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.
+New installations start with **General Input**, the system-wide profile. Upgrades keep your last selection, language and custom mappings. Release held buttons, then choose **ChatGPT**, **Google Meet** or **General Input** from **Profile** at the top right. The same choices appear in the menu bar even when the panel is closed.
 
-In **Overview**, check that the controller is connected and Accessibility is enabled. Use **Mapping** to search for a button, action or shortcut. **Restore defaults** clears only the selected profile’s overrides. Pause controls from the menu bar before gaming.
+Choose **Off** to stop shortcuts, temporary button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
-## Voice Input
+In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
-1. Choose **Voice Input** in Overview. Click **Set up Voice Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.
+Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT and Google Meet use their own bindings, even if you have customized General Input.
+
+## Input devices
+
+Every profile has the same five devices in **Overview**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+
+- **Controller** keeps your DualSense controls, light bar and button mappings.
+- **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
+- **Mouse** supports middle click, Back and Forward. For mice using standard macOS events, set the side buttons to send Back and Forward in the vendor app if necessary.
+- **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
+- **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
+
+Keyboard and mouse bindings start at **System default**. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
+
+- **General Input** works in focused, editable text fields and terminals. Password fields are excluded.
+- **ChatGPT** uses the enabled ChatGPT app in front.
+- **Google Meet** requires the linked meeting tab in the foreground in Chrome. To change meetings, open **Meet controls** and choose **Use tab**. Hold a mapped Join button for one second in preview.
+
+A warning means a shortcut is reserved or unavailable. **Restore defaults** resets only the selected device category in the current profile. Importing or exporting controller JSON leaves these local assignments alone.
+
+## ROG Azoth Extreme and MX Master 4
+
+### ROG Azoth Extreme
+
+In **Overview → Keyboard**, click a supported key on the US layout and choose an action for **Control + Option + key**. A dot marks each assignment. **Map keys** opens the searchable list.
+
+Open **Lighting & OLED** or **Global Settings → Keyboard**. Connect one compatible Azoth Extreme by USB and select an active profile. Sense control checks the [USB lighting interface](https://www.usb.org/sites/default/files/hutrr84_-_lighting_and_illumination_page.pdf) before driving the 81 lights directly from macOS. Armoury Crate is optional.
+
+- **Keyboard** is the default. The keyboard runs its own lighting and the preview shows sample colors.
+- **Test lights** runs an eight-second color sweep, then resumes your selected mode.
+- **Solid**, **Spectrum** and **Breathe** share a brightness slider. Pick a color for Solid or Breathe. Select **Keyboard** to return control to the built-in effects.
+
+Under **OLED display**, click **Design image…**, choose **Wave**, **Halo** or **Spectrum**, add optional text and select **Save PNG…**. The editor previews and exports a 368 × 194 image locally. It cannot write to the physical screen. See [ASUS’s OLED guide](https://rog-forum.asus.com/t5/technologies-explained/rog-azoth-azoth-extreme-oled-customization-upload-your-own-image/ba-p/1063996) for importing images with compatible ASUS software. Use the [keyboard shortcuts](https://dlcdnets.asus.com/pub/ASUS/Accessory/Keyboard/ROG_Azoth_Extreme/Q23057_M702_AZOTH_PRIME_QSG_PRINT4.pdf?model=ROG%2520Azoth%2520Extreme#page=2) `Fn + [` and `Fn + ]` to adjust screen brightness.
+
+### MX Master 4
+
+In **Overview → Mouse**, hover over a button name to locate it on the mouse, then choose an action. The [graphite MX Master 4 image](Assets/CREDITS.md#mx-master-4) is bundled for offline use. Mouse color is illustrative. **Haptic Sense** and **Gesture button** require one recognized MX Master 4 on a compatible Logi Bolt receiver. Left click, right click and scrolling keep their usual behavior. **Global Settings → Mouse** links to macOS Mouse settings and to Logi Options+ when installed.
+
+With a single mouse, Sense control can also read Back and Forward directly through Bolt when the receiver already reports them. If another app handles the same button, both actions may run. Return the assignment to **System default** to stop the Sense control action. Sense control leaves existing Bolt assignments intact and requests only temporary control of supported extra buttons.
+
+**Off** and normal **Quit** release temporary mouse controls and return lighting to the keyboard. Closing the panel keeps the profile active. If a device does not return to its usual behavior after a forced quit or connection failure, reconnect it.
+
+## DualSense light bar
+
+Click the light status beside the controller color in Overview or open **Global Settings → Controller**. Brightness and mode apply across profiles. The 3D preview follows the controller. **Test light** runs an eight-second color sequence while idle without using the microphone.
+
+- **Status** (default) uses blue for idle, red for dictation or an active Meet mic, purple while preparing or processing dictation, and orange for a muted Meet mic.
+- **Rainbow** cycles through colors while idle. Voice and Meet states take priority.
+- **System** restores the previous light color. Choosing **Off** or quitting also releases the light.
+
+Meet colors require a recognized microphone control in the selected meeting with Chrome or Sense control in front. When the control is missing or ambiguous, the light returns to idle. Check Meet itself for the current mute state. Light checks read control labels without starting captions or recording. Availability depends on [light support in Game Controller](https://developer.apple.com/documentation/gamecontroller/gccontroller/light).
+
+## General Input
+
+1. Choose **Profile → General Input** and open **General Input options** in Overview. Click **Set up General Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.
 2. Focus a text field in an app such as Notes or Mail, or a prompt in Terminal or iTerm. Hold **R2**, wait for **Listening**, speak and release. Keep the field focused while the final text arrives. Changing the field, window, profile or language cancels dictation.
 3. Review the inserted line. **×** presses Return, which can **execute a command** in a terminal or add a newline in an editor. Presses during dictation are ignored. The D-pad sends ordinary arrow keys. Command history and accepting a suggestion with **→** depend on the active shell or CLI.
 
-Voice Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
+General Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
 
 ## ChatGPT dictation
 
@@ -31,11 +85,11 @@ Voice Input uses the Mac default microphone and [Apple on-device recognition](ht
 1. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
 2. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
-3. Tap **×** to send. With the default mapping, a tap just after release can wait up to two seconds for the same focused ChatGPT draft. If the editor changes or Send stays disabled, review the draft and try again. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
+3. Tap **×** to send. With the default mapping, a tap just after release can wait up to two seconds for the same focused ChatGPT draft. If the editor changes or Send stays disabled, review the draft and try again. If the message is queued, tap **□** to Steer it. To change focus behavior, open **ChatGPT options** above the device list. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
 
 ## Check your microphone
 
-**Overview → Mac default input** shows the input selected in macOS. It updates when you switch devices. Choose **Sound** to open Sound settings. A particular app may have its own input selected. If macOS has no input, the panel shows **No input device** and disables the test.
+**Overview → Microphone → Mac default input** shows the input selected in macOS. It updates when you switch devices. Choose **Sound** to open Sound settings. A particular app may have its own input selected. If macOS has no input, the Microphone row is dimmed.
 
 Click **Test mic** and speak for a few seconds. The first test asks for microphone access for Sense control. The dots show the input level. **Sound detected** means the device delivered a sustained signal, which can include background noise. If the panel reports **No clear signal**, check mute and input volume. If access is off, use **Permissions** to review it in System Settings.
 
@@ -106,7 +160,7 @@ Choose **Google Meet**. Open the meeting link in regular Google Chrome and selec
 
 **Temporary controls** leave an already-on device alone. If the device starts off, holding the trigger turns it on. Releasing the trigger turns it back off. The two holds work independently. Release both before joining. Square is unassigned by default. Existing custom bindings and imported profiles keep their assignments.
 
-Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. When Sense control has focus, it presses only the verified Meet control through Accessibility without activating Chrome or sending a keyboard shortcut. Switching to a different app, pausing controls, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
+Sense control uses [Meet’s Mac shortcuts](https://support.google.com/meet/answer/9298571?hl=en) when the page has keyboard focus and a targeted Accessibility press otherwise. It rechecks device state after each change. When Sense control has focus, it presses only the verified Meet control through Accessibility without activating Chrome or sending a keyboard shortcut. Switching to a different app, choosing **Off**, switching profiles or disconnecting the controller ends temporary holds. If Chrome loses the original controls, the app warns you to check the mic or camera in Meet. Always check before changing tabs during a hold.
 
 **Overview** and **Rebuttal** identify the selected Chrome meeting by code and periodically check the call and caption controls while the panel is open. This check does not read caption text. The footer shows which app has control focus. **Check tab** reports the stage, Join availability and device states. Close permission dialogs in Chrome yourself.
 
@@ -126,7 +180,7 @@ The [Meet profile](Sources/SenseControl/GoogleMeet.json) maps all 17 buttons to 
 
 ### Rebuttal
 
-Choose **Overview → Application → Google Meet → Rebuttal**. With everyone’s consent, select a source and click **Start**. Only one source runs at a time.
+Choose **Profile → Google Meet**, then open **Rebuttal**. With everyone’s consent, select a source and click **Start**. Only one source runs at a time.
 
 - **Meet captions** is the default. Join in Chrome, [turn on live captions](https://support.google.com/meet/answer/15077804) and choose the spoken language in Meet. Leave the meeting tab selected in Chrome. Sense control uses Accessibility to read visible speaker names and text from the caption region. It recognizes English and Chinese interface labels. It does not turn on the microphone or change your Meet settings.
 - **Mac input** transcribes the default Mac input in English or Mandarin Chinese. The first use requests Speech Recognition and Microphone access. Choose the device in macOS Sound settings before starting. This source can hear you **even when you’re muted in Meet**. It does not capture the remote audio stream or identify individual speakers. It requires [on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition) for the chosen language. If unavailable, try Meet captions.
@@ -137,7 +191,7 @@ If you see **Call unverified**, reveal the toolbar with the Leave button. If the
 
 Each line shows the speaker and the time Sense control first saw that sentence. Live corrections can change the text. **Click** a line or **Shift-click** another line to select a range. Adjust **Previous lines** from 0 to 10 to include earlier context (default 2). **Copy** places only that excerpt, including names and times, on the system clipboard. **Follow live** returns to the newest text.
 
-**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, pausing controls, or putting the Mac to sleep also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
+**Stop** keeps the last 300 lines in memory for review. Leaving Rebuttal, hiding or minimizing the window, choosing **Off**, or putting the Mac to sleep also stops capture. **Clear**, a new session, closing the window, switching profiles or quitting discards the transcript. Sense control does not save the audio or transcript. Copied text remains on the system clipboard until replaced.
 
 If **Waiting for captions** persists, check that captions are visible in the selected Chrome call and that Sense control has Accessibility access. The reader ignores chat and unrelated text. It can miss lines if Chrome hides the speaker or Meet changes the caption layout. Changing the selected Chrome document or window ends the Meet session.
 
@@ -190,4 +244,4 @@ The **toggle** mode taps the mapped shortcut on press and release. **hold** send
 
 ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 in the ChatGPT profile require no microphone permission for Sense control. **Test mic** measures input levels for five seconds without saving, playing back, transcribing or transmitting audio. **Rebuttal → Mac input** uses the microphone for on-device transcription only after you click Start. **Meet captions** reads the text provided by Meet. See [Rebuttal](#rebuttal) for how text is handled. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
-Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
+Only one controller is active at a time. A disconnect, a switch to **Off** or a change of app interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.

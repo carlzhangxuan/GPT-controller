@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import ControllerCore
 import SwiftUI
@@ -8,6 +9,10 @@ final class Service: ObservableObject {
         didSet {
             guard prefs != oldValue else { return }
             savePreferences(prefs)
+            if prefs.application != oldValue.application || prefs.activeDesktopBindings != oldValue.activeDesktopBindings {
+                unavailableTriggers = []
+                desktopBindingsChanged = true
+            }
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
                 if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
@@ -19,9 +24,15 @@ final class Service: ObservableObject {
                 loadShortcuts()
             }
             if !prefs.enabled {
+                microphone.cancel()
+                if tab != 2 { tab = 0 }
+                status = ""
                 rebuttal.stop()
                 resetMeetLink()
             }
+            configureDesktop()
+            refreshKeyboardLight()
+            updateLight()
             updateIcon()
         }
     }
@@ -34,7 +45,7 @@ final class Service: ObservableObject {
         didSet { tabNoticeExpires = nil }
     }
     private var tabNoticeExpires: TimeInterval?
-    @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
+    @Published var phase: VoicePhase = .idle { didSet { updateLight(); updateIcon() } }
     @Published var tab = 0 {
         didSet { if tab != 3 { rebuttal.stop() } }
     }
@@ -44,7 +55,23 @@ final class Service: ObservableObject {
     private weak var panel: NSWindow?
     private var panelEvents = Set<AnyCancellable>()
     let display: ControllerDisplay
+    let lightBar = ControllerLight()
+    let keyboardLight = KeyboardLight()
+    private var sessionActive = false
+    private var refreshTimer: Timer?
+    private var lightMicrophone: Bool?
     @Published var editing: PadAction?
+    let inputs = InputDevices()
+    private let triggers = DesktopTriggers()
+    private let masterButtons = MasterButtons()
+    private var boltActive = Set<Int>()
+    private var desktopTarget: DesktopTarget?
+    private var desktopBindingsChanged = false
+    private var desktopHeld = [DesktopTrigger: PadAction]()
+    private let desktopFocus = DesktopFocusObserver()
+    private var desktopPlan = DesktopPlan()
+    private var desktopGeneration = 0
+    @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
     let microphone: MicrophoneCheck
     private let voiceInput: VoiceInputSession
     var phaseTitle: String {
@@ -84,12 +111,16 @@ final class Service: ObservableObject {
     private typealias SendRequest = ChatSend<AXUIElement>
     private var pendingSend: SendRequest?
     private var sendPress = TimedPress<Composer>()
-    private var joinHold = TimedPress<ChromeMeet>()
+    private var joinHold = TimedPressBySource<ChatInput, ChromeMeet>()
     private lazy var meetMic = MeetMediaControl(.mic, report: meetFeedback)
     private lazy var meetCamera = MeetMediaControl(.camera, report: meetFeedback)
     private lazy var meetFeedback: (String, Bool) -> Void = { [weak self] message, warning in
         guard let self, self.prefs.application == .googleMeet || warning
         else { return }
+        if self.monitorMeetLight {
+            self.invalidateMicReading()
+            self.refreshMeet()
+        }
         self.report(message)
     }
 
@@ -97,7 +128,7 @@ final class Service: ObservableObject {
         meetMic.release()
         meetCamera.release()
     }
-    private var pendingJoin: PadKey?
+    private var pendingJoin: ChatInput?
     private var actionID = 0
     private var targetPID: pid_t?
     private var steerBlockedUntil = 0.0
@@ -122,9 +153,16 @@ final class Service: ObservableObject {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start() {
+        sessionActive = true
+        lightBar.modeChanged = { [weak self] in self?.updateLight() }
+        inputs.changed = { [weak self] in
+            self?.configureDesktop()
+            self?.refreshKeyboardLight()
+        }
         microphone.observe()
         loadShortcuts()
         refresh()
+        refreshInputs(force: true)
         pointer.validate = { [weak self] pid in self?.activePID == pid && AXIsProcessTrusted() }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(
@@ -138,9 +176,14 @@ final class Service: ObservableObject {
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 if self.voiceInput.phase != .idle { self.voiceInput.focusLost() }
+                self.configureDesktop()
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                     && self.panelVisible && self.prefs.application == .googleMeet
                 if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
+                if self.prefs.application == .googleMeet {
+                    self.lightMicrophone = nil
+                    self.updateLight()
+                }
                 if next?.processIdentifier != self.targetPID && !(panelActive && self.pendingJoin != nil) {
                     self.cancelAction()
                 }
@@ -154,9 +197,21 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                    self?.sessionActive = false
+                    self?.keyboardLight.stop()
+                    self?.configureDesktop()
+                    self?.updateLight()
                     self?.suspendPanel()
                     self?.resetInput()
                 })
+        }
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                self?.sessionActive = true
+                self?.refreshInputs(force: true)
+                self?.updateLight()
+                self?.refreshMeet()
+            })
         }
         hub.onDevicesChanged = { [weak self] in
             guard let self, self.controller != nil else { return }
@@ -166,6 +221,8 @@ final class Service: ObservableObject {
             guard let self else { return }
             self.resetInput()
             self.controller = name
+            self.lightMicrophone = nil
+            self.updateLight()
             self.display.connect(name)
             self.refreshBattery()
             self.status = name == nil ? "Controller disconnected. Waiting to reconnect." : ""
@@ -186,6 +243,21 @@ final class Service: ObservableObject {
             self.display.stick(isLeft, stick)
         }
         hub.start()
+        // The panel may be closed or showing Settings while a desktop
+        // binding still needs device discovery and a verified Meet target.
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self, self.sessionActive else { return }
+            if NSApp.isActive || self.prefs.activeDesktopBindings != nil { self.refresh() }
+            self.refreshInputs()
+            self.refreshMeet()
+            if self.panelVisible {
+                if self.tab == 0 && self.controller != nil { self.refreshBattery() }
+                if NSApp.isActive && self.phase == .idle { self.microphone.refresh() }
+            }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
     }
     func refreshBattery() {
         display.updateBattery(hub.battery)
@@ -194,9 +266,115 @@ final class Service: ObservableObject {
         let live = AXIsProcessTrusted()
         if access != live {
             access = live
+            configureDesktop()
+            updateLight()
             status = ""
         }
     }
+    private func refreshKeyboardLight() {
+        // No HID traffic from a Service used purely for rendering or tests.
+        guard sessionActive else { return }
+        keyboardLight.update(enabled: prefs.enabled, devices: inputs.current)
+    }
+
+    func refreshInputs(force: Bool = false) {
+        guard sessionActive else { return }
+        if force || (panelVisible && NSApp.isActive && tab <= 2) || desktopEnabled ||
+            (prefs.enabled && keyboardLight.effect != .device) {
+            inputs.refresh(force: force)
+        }
+        configureDesktop()
+        refreshKeyboardLight()
+    }
+
+    private var desktopEnabled: Bool {
+        sessionActive && access && prefs.enabled && editing == nil && prefs.activeDesktopBindings?.isEmpty == false
+    }
+
+    private var currentDesktopTarget: DesktopTarget? {
+        guard desktopEnabled, let app = NSWorkspace.shared.frontmostApplication, app.isActive else { return nil }
+        return DesktopTarget.resolve(prefs: prefs, pid: app.processIdentifier, bundle: app.bundleIdentifier,
+            ownPID: getpid(), link: meetLink, secure: IsSecureEventInputEnabled(),
+            editable: prefs.application == .voiceInput && VoiceDestination.focused()?.isCurrent() == true)
+    }
+
+    private func configureDesktop() {
+        let watch = desktopEnabled && prefs.application == .voiceInput
+        desktopFocus.follow(watch ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil) { [weak self] in
+            self?.configureDesktop()
+        }
+        let target = currentDesktopTarget
+        let next = target == nil ? DesktopPlan() : DesktopPlan(prefs: prefs, keymap: keymap,
+            keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty,
+            mice: inputs.current.mice)
+        guard desktopBindingsChanged || desktopTarget != target || desktopPlan != next else { return }
+        desktopBindingsChanged = false
+        desktopGeneration &+= 1
+        triggers.stop()
+        desktopHeld.removeAll()
+        desktopTarget = target
+        desktopPlan = next
+        boltActive.removeAll()
+        if next.direct.isEmpty { masterButtons.stop() }
+        // Registration changes can swallow the old up event. End only the
+        // gestures owned by those inputs, leaving controller holds intact.
+        if case .desktop = gate.owner, phase == .opening || phase == .listening { interrupt() }
+        voiceInput.cancelDesktopHold()
+        if case .desktop = pendingJoin { cancelAction() }
+        meetMic.releaseDesktopHold()
+        meetCamera.releaseDesktopHold()
+        guard let target else { return }
+        let token = desktopGeneration
+        let receive: (DesktopTrigger, Bool) -> Void = { [weak self] input, down in
+            guard let self, self.desktopGeneration == token else { return }
+            guard self.currentDesktopTarget == target else {
+                self.configureDesktop()
+                return
+            }
+            if down {
+                let action = self.prefs.desktopAction(input)
+                guard action != .none, self.desktopHeld[input] == nil else { return }
+                self.desktopHeld[input] = action
+                self.route(.desktop(input), action: action, down: true)
+            } else if let action = self.desktopHeld.removeValue(forKey: input) {
+                self.route(.desktop(input), action: action, down: false)
+            }
+        }
+        let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
+            if case .mouse(let number) = input, self?.boltActive.contains(number) == true { return }
+            receive(input, down)
+        }
+        unavailableTriggers = failures.union(next.conflicts)
+        if !next.direct.isEmpty {
+            masterButtons.configure(mouse: next.master, buttons: next.direct,
+                receive: { [weak self] button, down in
+                    if self?.boltActive.contains(button) == true { receive(.mouse(button), down) }
+                },
+                unavailable: { [weak self] missing in
+                    guard let self, self.desktopGeneration == token else { return }
+                    let failed = missing.subtracting(next.mouse)
+                    let previous = self.boltActive
+                    self.boltActive = next.direct.subtracting(missing)
+                    self.unavailableTriggers.formUnion(failed.map(DesktopTrigger.mouse))
+                    self.unavailableTriggers.subtract(self.boltActive.map(DesktopTrigger.mouse))
+                    // An event source may change while a key is down. Cancel
+                    // the old gesture; never turn a lost up into Send or Join.
+                    for number in previous.symmetricDifference(self.boltActive) {
+                        let trigger = DesktopTrigger.mouse(number)
+                        guard self.desktopHeld.removeValue(forKey: trigger) != nil else { continue }
+                        let source = ChatInput.desktop(trigger)
+                        if self.gate.owner == source { self.interrupt() }
+                        self.voiceInput.cancelHold(source: source)
+                        self.meetMic.release(source: source)
+                        self.meetCamera.release(source: source)
+                        if self.pendingJoin == source { self.cancelAction() }
+                    }
+                    if !failed.isEmpty { self.status = "MX Master 4 button unavailable. Check Mapping." }
+                })
+        }
+        if !unavailableTriggers.isEmpty { status = "Some inputs are unavailable. Check Mapping." }
+    }
+
     private func loadShortcuts() {
         keymap = prefs.application == .chatGPT ? ChatKeymap.load(profile: prefs.profile) : ChatKeymap()
     }
@@ -218,7 +396,7 @@ final class Service: ObservableObject {
     // A controller event must never display an authorization prompt or open System Settings.
     private func hasControlAccess() -> Bool {
         refresh()
-        if !access { status = "Accessibility is off. Open Settings in Overview." }
+        if !access { status = "Enable Accessibility in Global Settings." }
         return access
     }
     func openAccessibility() {
@@ -260,10 +438,17 @@ final class Service: ObservableObject {
         if prefs.application == .googleMeet {
             releaseMeetDevices()
             cancelAction()
-            resetMeetLink()
+            // A hidden panel must not silently authorize a different room.
+            resetMeetLink(keepBound: prefs.enabled && prefs.activeDesktopBindings?.isEmpty == false)
         }
     }
     func stop() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        keyboardLight.stop()
+        sessionActive = false
+        configureDesktop()
+        updateLight()
         suspendPanel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
@@ -273,42 +458,54 @@ final class Service: ObservableObject {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        guard prefs.enabled else { return }
+        route(.pad(key), action: action, down: down)
+    }
+
+    private func route(_ key: ChatInput, action: PadAction, down: Bool) {
         if prefs.application == .voiceInput {
             if !down {
-                if action == .talk { voiceInput.release(key) }
+                if action == .talk { voiceInput.release(source: key) }
                 return
             }
             guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
             if action == .talk { microphone.cancel() }
-            voiceInput.press(key, action: action, language: prefs.voiceLanguage)
+            voiceInput.press(source: key, action: action, language: prefs.voiceLanguage)
             return
         }
         if prefs.application == .googleMeet {
             if down {
                 meetButton(key, action)
             } else if action == .meetHoldMic {
-                meetMic.release(key)
+                if meetMic.active { invalidateMicReading() }
+                meetMic.release(source: key)
             } else if action == .meetHoldCamera {
-                meetCamera.release(key)
+                meetCamera.release(source: key)
             } else if pendingJoin == key {
                 resolveJoin(key, joinHold.release(key, now: now))
             }
             return
         }
+        chatAction(key, action: action, down: down)
+    }
+
+    private func chatAction(_ input: ChatInput, action: PadAction, down: Bool) {
         guard !action.isMeet else { return }
+        let key = input.padKey
         if !down {
             if action == .modelLayer && models?.ownsSelection != true { endModels() }
-            if action == .send { resolveSend(sendPress.release(key, now: now)) }
-            if action == .talk { release(key) }
+            if action == .send, let key { resolveSend(sendPress.release(key, now: now)) }
+            if action == .talk { release(input) }
             if action == .open { summon?.cancel() }
-            if key == pointerKey {
+            if let key, key == pointerKey {
                 pointerKey = nil
                 pointer.stop()
             }
             return
         }
         guard prefs.enabled, editing == nil else { return }
-        if phase == .idle && handleModelInput(key, action: action) { return }
+        if key == nil, models?.ownsSelection == true || pressed.held.values.contains(.modelLayer) { return }
+        if let key, phase == .idle, handleModelInput(key, action: action) { return }
         guard action != .none else { return }
         if action == .steer && now < steerBlockedUntil { return }
         cancelAction()
@@ -320,7 +517,7 @@ final class Service: ObservableObject {
             if action == .send, let target = finishingComposer, activePID == target.pid,
                 hasControlAccess(), target.hasOriginalWindow,
                 let request = SendRequest(afterRelease: now, phase: phase, editor: target.verifiedEditor,
-                    question: target.answeringQuestion, hold: prefs.holdSendMilliseconds) {
+                    question: target.answeringQuestion, hold: key == nil ? 0 : prefs.holdSendMilliseconds) {
                 pendingSend = request
                 targetPID = target.pid
                 status = "Waiting for the same ChatGPT draft…"
@@ -329,7 +526,7 @@ final class Service: ObservableObject {
             if action == .steer || action == .send { report("Wait for dictation to finish.") }
             return
         }
-        if action == .open {
+        if action == .open, let key {
             summon?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 guard let self, self.keys.contains(key), self.prefs.enabled, self.phase == .idle else {
@@ -342,12 +539,12 @@ final class Service: ObservableObject {
             return
         }
         if action == .talk {
-            begin(key)
+            begin(input)
             return
         }
         if action == .steer {
             guard hasControlAccess() else { return }
-            requestSteer(key)
+            requestSteer(key?.name ?? "Steer")
             return
         }
         if action == .send, activePID == nil, prefs.canSummon, now < draftReturnUntil, let draft,
@@ -395,7 +592,7 @@ final class Service: ObservableObject {
             let modern = front.bundleIdentifier == prefs.profile.primaryBundle
             let target = Composer(front, prefs: prefs, map: modern ? keymap : ChatKeymap())
             targetPID = pid
-            if modern && prefs.holdSendMilliseconds > 0 {
+            if let key, modern, prefs.holdSendMilliseconds > 0 {
                 let duration = Double(prefs.holdSendMilliseconds) / 1000
                 let token = sendPress.begin(key, now: now, duration: duration, context: target)
                 DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
@@ -507,7 +704,7 @@ final class Service: ObservableObject {
         }
     }
 
-    private func requestSteer(_ key: PadKey) {
+    private func requestSteer(_ label: String) {
         guard now >= steerBlockedUntil else { return }
         let bundle = prefs.profile.primaryBundle
         guard prefs.permits(bundle),
@@ -517,7 +714,7 @@ final class Service: ObservableObject {
             report("Open ChatGPT to Steer a queued message.")
             return
         }
-        status = key.name + " received. Looking for Steer…"
+        status = label + " received. Looking for Steer…"
         bringForward(app, token: actionID) { [weak self] in
             guard let self else { return }
             self.steer(Composer(app, prefs: self.prefs, map: self.keymap))
@@ -775,29 +972,95 @@ final class Service: ObservableObject {
             .merge(with: center.publisher(for: NSApplication.didHideNotification))
             .sink { [weak self] _ in self?.suspendPanel() }.store(in: &panelEvents)
         center.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
-            .sink { [weak self] _ in self?.refreshMeet() }.store(in: &panelEvents)
+            .sink { [weak self] _ in
+                self?.refreshMeet()
+                self?.refreshInputs()
+            }.store(in: &panelEvents)
     }
 
-    private func resetMeetLink() {
+    private func resetMeetLink(keepBound: Bool = false) {
         probing?.cancel()
         probing = nil
+        lightMicrophone = nil
+        updateLight()
         if tabNoticeExpires != nil { status = "" }
-        if meetLink != MeetLink() { meetLink = MeetLink() }
+        if meetLink != MeetLink() {
+            if keepBound, meetLink.bound != nil {
+                meetLink.lost("Select the linked Meet tab in Chrome.")
+            } else {
+                meetLink = MeetLink()
+            }
+            configureDesktop()
+        }
+    }
+
+    private var monitorMeetDesktop: Bool {
+        desktopEnabled && prefs.application == .googleMeet &&
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ChromeMeet.bundle
+    }
+
+    private var panelChecksMeet: Bool {
+        panelVisible && (tab == 0 || tab == 1 || tab == 3)
+    }
+
+    private var monitorMeetLight: Bool {
+        sessionActive && prefs.enabled && prefs.application == .googleMeet &&
+            lightBar.mode != .system && hub.lightBar != nil && access
+    }
+
+    private var meetInFront: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ChromeMeet.bundle ||
+            (NSApp?.isActive == true && panelVisible)
+    }
+
+    private func invalidateMicReading() {
+        guard monitorMeetLight else { return }
+        // A probe that started before a toggle can still return the old state.
+        probing?.cancel()
+        probing = nil
+        lightMicrophone = nil
+        updateLight()
+    }
+
+    private func updateLight() {
+        guard sessionActive else {
+            lightBar.stop()
+            return
+        }
+        if !monitorMeetLight { lightMicrophone = nil }
+        let signal = LightSignal.resolve(profile: prefs.application, phase: phase, microphoneOn: lightMicrophone)
+        lightBar.update(output: hub.lightBar, connected: controller != nil, enabled: prefs.enabled,
+            profile: prefs.application, signal: signal)
+    }
+
+    // An unverified tab must never inherit the last meeting's mic indication.
+    // A light-only check cannot bind a new room or authorize caption capture.
+    private func updateMeetLight(_ result: Result<MeetReadiness, Error>) {
+        guard monitorMeetLight else { return }
+        if meetInFront, case let .success(value) = result, value.identity.matches(meetLink.bound) {
+            lightMicrophone = value.microphoneOn
+        } else {
+            lightMicrophone = nil
+        }
+        updateLight()
     }
 
     // The panel reads readiness, never speech, before the user requests Start.
     // Poll away from the main thread so a slow Chrome tree cannot block release.
     func refreshMeet() {
-        guard prefs.application == .googleMeet, prefs.enabled, panelVisible, probing == nil,
-            tab == 0 || tab == 3 else { return }
+        let forPanel = panelChecksMeet
+        guard sessionActive, prefs.application == .googleMeet, prefs.enabled, probing == nil,
+            forPanel || monitorMeetDesktop || (monitorMeetLight && meetInFront) else { return }
         probing = Task { @MainActor [weak self] in
             let result: Result<MeetReadiness, Error>
             do { result = .success(try await MeetCaptionReader.probe()) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
             self.probing = nil
-            guard self.panelVisible else { return }
-            self.applyMeetProbe(result)
+            if (forPanel && self.panelChecksMeet) || self.monitorMeetDesktop {
+                self.applyMeetProbe(result)
+            }
+            self.updateMeetLight(result)
         }
     }
 
@@ -813,6 +1076,7 @@ final class Service: ObservableObject {
         if let expiry = tabNoticeExpires, next != meetLink || now >= expiry { status = "" }
         guard next != meetLink else { return }
         meetLink = next
+        configureDesktop()
         if next.changed {
             cancelAction()
             releaseMeetDevices()
@@ -823,6 +1087,7 @@ final class Service: ObservableObject {
         guard !rebuttal.active, meetLink.useSelected(candidate) else { return }
         cancelAction()
         releaseMeetDevices()
+        configureDesktop()
         showTabNotice("Selected " + candidate.code)
         refreshMeet()
     }
@@ -839,7 +1104,14 @@ final class Service: ObservableObject {
         catch { showTabNotice(error.localizedDescription) }
     }
 
-    private func meetButton(_ key: PadKey, _ action: PadAction) {
+    private func isHeld(_ source: ChatInput) -> Bool {
+        switch source {
+        case .pad(let key): return keys.contains(key)
+        case .desktop(let trigger): return desktopHeld[trigger] == .meetJoin
+        }
+    }
+
+    private func meetButton(_ key: ChatInput, _ action: PadAction) {
         let pressedAt = now
         guard prefs.enabled, editing == nil else { return }
         cancelAction()
@@ -865,7 +1137,8 @@ final class Service: ObservableObject {
         }
         if let device = action.meetDevice {
             let control = device == .mic ? meetMic : meetCamera
-            control.press(key, temporary: action.temporary, in: meet)
+            control.press(source: key, temporary: action.temporary, in: meet)
+            if device == .mic && control.active { invalidateMicReading() }
             return
         }
         guard action == .meetJoin else {
@@ -885,22 +1158,23 @@ final class Service: ObservableObject {
         report("Hold \(key.name) for 1 second to join. Release early to cancel.")
         let remaining = max(0, pressedAt + 1 - now)
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            guard let self, self.actionID == token, self.pendingJoin == key, self.keys.contains(key) else { return }
+            guard let self, self.actionID == token, self.pendingJoin == key, self.isHeld(key) else { return }
             self.resolveJoin(key, self.joinHold.timeout(hold))
         }
     }
 
-    private func resolveJoin(_ key: PadKey, _ result: TimedPress<ChromeMeet>.Result?) {
+    private func resolveJoin(_ key: ChatInput, _ result: TimedPressBySource<ChatInput, ChromeMeet>.Result?) {
         guard let result, pendingJoin == key else { return }
         pendingJoin = nil
         guard result.gesture == .hold else {
             report("Hold \(key.name) for one second to join.")
             return
         }
-        guard prefs.application == .googleMeet, prefs.enabled, prefs[key] == .meetJoin,
+        guard prefs.application == .googleMeet, prefs.enabled, prefs.action(for: key) == .meetJoin,
             editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
         else { return }
         let token = actionID
+        if case .desktop = key, currentDesktopTarget?.room != result.context.identity { return }
         guard !meetLink.changed, result.context.identity.matches(meetLink.bound) else {
             report("Meet tab changed. Join canceled.")
             return
@@ -950,12 +1224,12 @@ final class Service: ObservableObject {
             }
         }
     }
-    private func begin(_ key: PadKey) {
+    private func begin(_ key: ChatInput) {
         let front = NSWorkspace.shared.frontmostApplication
         let permitted = prefs.permits(front?.bundleIdentifier)
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
         guard hasControlAccess() else { return }
-        guard let token = gate.start(key) else { return }
+        guard let token = gate.start(source: key) else { return }
         microphone.cancel()
         draft = nil
         pointer.stop()
@@ -1001,8 +1275,8 @@ final class Service: ObservableObject {
         _ = gate.didBegin(token)
         phase = gate.phase
     }
-    private func release(_ key: PadKey) {
-        guard gate.release(key) else {
+    private func release(_ key: ChatInput) {
+        guard gate.release(source: key) else {
             phase = gate.phase
             return
         }

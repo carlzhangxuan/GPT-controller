@@ -92,12 +92,17 @@ final class ControllerDisplayTests: XCTestCase {
         display.stick(false, Stick(x: -2, y: 0))
         var pose = display.pose(keys: [.cross, .right, .l3], connected: true)
         let frame = pose.frame(aspect: 1.7)
-        XCTAssertEqual(frame.count, 9)
+        XCTAssertEqual(frame.count, 10)
         XCTAssertEqual(frame[3], [0, 0, -1, 0])
         XCTAssertEqual(frame[4], [0, 1, 0, 0])
         XCTAssertEqual(frame[5], [0, 0, 1, 0])
         XCTAssertEqual(frame[6], [0, 1, 0, 0])
         XCTAssertEqual(frame[8], [1, 0, 0, 0])
+        XCTAssertEqual(frame[9], .zero)
+        pose.lightBar = .zero
+        XCTAssertEqual(pose.frame(aspect: 1.7)[9], [0, 0, 0, 1])
+        pose.lightBar = [0.125, 0.375, 1]
+        XCTAssertEqual(pose.frame(aspect: 1.7)[9], [0.125, 0.375, 1, 1])
         pose.reduceMotion = true
         XCTAssertLessThan(pose.frame(aspect: 1.7)[0].x, frame[0].x)
         display.trigger(.r2, .nan)
@@ -114,6 +119,30 @@ final class ControllerDisplayTests: XCTestCase {
         XCTAssertNil(PadMesh(Data("SC01".utf8)))
         XCTAssertNotNil(PadResources.url("Pad.metal"))
         XCTAssertNotNil(PadResources.url("Credits.txt"))
+    }
+
+    func testLightBarTracksColorOnBothModelsAndIgnoresDisconnectedInput() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal unavailable") }
+        func pixels(_ pose: PadPose) async throws -> Data {
+            let image = await PadRenderer.shared.image(pose, width: 320, height: 188)
+            return try XCTUnwrap(image?.dataProvider?.data as Data?)
+        }
+        for edge in [false, true] {
+            var pose = PadPose(connected: true, edge: edge)
+            let standard = try await pixels(pose)
+            pose.lightBar = .zero
+            let dark = try await pixels(pose)
+            pose.lightBar = [1, 0, 0]
+            let red = try await pixels(pose)
+            XCTAssertFalse(standard == dark)
+            XCTAssertFalse(red == dark)
+            XCTAssertFalse(red == standard)
+            pose.connected = false
+            let disconnected = try await pixels(pose)
+            pose.lightBar = nil
+            let baseline = try await pixels(pose)
+            XCTAssertTrue(disconnected == baseline)
+        }
     }
 
     func testLiveMetalRenderChangesWithButtonAndFinish() async throws {

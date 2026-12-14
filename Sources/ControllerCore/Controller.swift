@@ -6,6 +6,7 @@ public final class ControllerHub {
     public var onConnection: (String?) -> Void = { _ in }
     public var onDevicesChanged: () -> Void = {}
     public var battery: GCDeviceBattery? { current?.battery }
+    public private(set) var lightBar: LightBarOutput?
     public var onButton: (PadKey, Float) -> Void = { _, _ in }
     public var onStick: (Bool, Stick) -> Void = { _, _ in }
     private var current: GCController?
@@ -51,6 +52,7 @@ public final class ControllerHub {
     }
     func attach(_ pad: GCController, _ gamepad: GCExtendedGamepad) {
         current = pad
+        lightBar = pad.light.map(LightBarOutput.init)
         pad.handlerQueue = .main
         inputs = Self.buttonTable(gamepad)
         for (key, button) in inputs {
@@ -81,6 +83,8 @@ public final class ControllerHub {
         return list
     }
     func detach() {
+        lightBar?.apply(nil)
+        lightBar = nil
         for (_, button) in inputs { button.valueChangedHandler = nil }
         current?.extendedGamepad?.leftThumbstick.valueChangedHandler = nil
         current?.extendedGamepad?.rightThumbstick.valueChangedHandler = nil

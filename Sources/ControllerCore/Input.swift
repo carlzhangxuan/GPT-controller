@@ -63,21 +63,21 @@ public struct Stick {
 
 // A tap resolves on release. A hold resolves at the deadline even if its timer runs late.
 // Tokens isolate a new press from callbacks left over from a previous press or a disconnect.
-public struct TimedPress<Context> {
+public struct TimedPressBySource<Source: Equatable, Context> {
     public enum Gesture: Equatable { case tap, hold }
     public struct Result {
         public let gesture: Gesture
         public let context: Context
     }
-    private var pending: (key: PadKey, deadline: Double, context: Context)?
+    private var pending: (key: Source, deadline: Double, context: Context)?
     private var token: UInt64 = 0
     public init() {}
-    public mutating func begin(_ key: PadKey, now: Double, duration: Double, context: Context) -> UInt64 {
+    public mutating func begin(_ key: Source, now: Double, duration: Double, context: Context) -> UInt64 {
         token &+= 1
         pending = (key, now + duration, context)
         return token
     }
-    public mutating func release(_ key: PadKey, now: Double) -> Result? {
+    public mutating func release(_ key: Source, now: Double) -> Result? {
         guard let press = pending, press.key == key else { return nil }
         pending = nil
         return Result(gesture: now >= press.deadline ? .hold : .tap, context: press.context)
@@ -89,3 +89,5 @@ public struct TimedPress<Context> {
     }
     public mutating func cancel() { pending = nil }
 }
+
+public typealias TimedPress<Context> = TimedPressBySource<PadKey, Context>

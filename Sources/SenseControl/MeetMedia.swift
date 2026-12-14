@@ -36,7 +36,7 @@ final class MeetMediaControl {
     private let later: (@escaping () -> Void) -> Void
     private let report: (String, Bool) -> Void
     private var target: MeetMediaTarget?
-    private var owner: PadKey?
+    private var owner: ChatInput?
     private var temporary = false
     private var requestedOn = false
     private var confirmedOn = false
@@ -53,6 +53,10 @@ final class MeetMediaControl {
     }
 
     func press(_ key: PadKey, temporary: Bool, in room: MeetMediaTarget) {
+        press(source: .pad(key), temporary: temporary, in: room)
+    }
+
+    func press(source: ChatInput, temporary: Bool, in room: MeetMediaTarget) {
         if active {
             // A tap on the matching shoulder button can end a temporary hold.
             if !temporary { release() }
@@ -71,14 +75,28 @@ final class MeetMediaControl {
         requestedOn = !on
         confirmedOn = false
         target = room
-        owner = temporary ? key : nil
+        owner = temporary ? source : nil
         generation &+= 1
         schedule(14)
     }
 
-    func release(_ key: PadKey? = nil) {
-        guard let owner, key == nil || key == owner else { return }
-        self.owner = nil
+    func release(_ key: PadKey) { release(source: .pad(key)) }
+
+    func release(source: ChatInput) {
+        guard owner == source else { return }
+        release()
+    }
+
+    // Rebuilding desktop registrations can discard their pending up events.
+    // A controller hold still receives its own release and must survive this.
+    func releaseDesktopHold() {
+        guard case .desktop = owner else { return }
+        release()
+    }
+
+    func release() {
+        guard owner != nil else { return }
+        owner = nil
         generation &+= 1
         check(14)
     }
