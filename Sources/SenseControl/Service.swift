@@ -51,6 +51,7 @@ final class Service: ObservableObject {
     }
     let rebuttal = RebuttalSession()
     @Published private(set) var meetLink = MeetLink()
+    @Published private(set) var musicFrontmost = false
     private var probing: Task<Void, Never>?
     private weak var panel: NSWindow?
     private var panelEvents = Set<AnyCancellable>()
@@ -293,13 +294,25 @@ final class Service: ObservableObject {
 
     private var currentDesktopTarget: DesktopTarget? {
         guard desktopEnabled, let app = NSWorkspace.shared.frontmostApplication, app.isActive else { return nil }
+        let editable: Bool
+        switch prefs.application {
+        case .voiceInput: editable = VoiceDestination.focused()?.isCurrent() == true
+        case .appleMusic:
+            guard AppleMusic.acceptsPlayback(in: app) else { return nil }
+            editable = false
+        default: editable = false
+        }
         return DesktopTarget.resolve(prefs: prefs, pid: app.processIdentifier, bundle: app.bundleIdentifier,
-            ownPID: getpid(), link: meetLink, secure: IsSecureEventInputEnabled(),
-            editable: prefs.application == .voiceInput && VoiceDestination.focused()?.isCurrent() == true)
+            ownPID: getpid(), link: meetLink, secure: IsSecureEventInputEnabled(), editable: editable)
     }
 
     private func configureDesktop() {
-        let watch = desktopEnabled && prefs.application == .voiceInput
+        let music = sessionActive && prefs.enabled && prefs.application == .appleMusic && AppleMusic.foreground != nil
+        if musicFrontmost != music {
+            musicFrontmost = music
+            if music { status = "" }
+        }
+        let watch = desktopEnabled && (prefs.application == .voiceInput || music)
         desktopFocus.follow(watch ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil) { [weak self] in
             self?.configureDesktop()
         }
@@ -463,6 +476,24 @@ final class Service: ObservableObject {
     }
 
     private func route(_ key: ChatInput, action: PadAction, down: Bool) {
+        if prefs.application == .appleMusic {
+            guard down, sessionActive, prefs.enabled, editing == nil, action.isMusic else { return }
+            if action == .musicOpen {
+                if key.padKey != nil { openSelectedApp() }
+                return
+            }
+            guard let app = AppleMusic.foreground else {
+                status = "Bring Apple Music to the front to use playback controls."
+                return
+            }
+            guard hasControlAccess() else { return }
+            guard AppleMusic.acceptsPlayback(in: app) else {
+                status = "Leave the text field or dialog in Music to use playback controls."
+                return
+            }
+            status = AppleMusic.send(action, to: app.processIdentifier) ? action.name : "Music focus changed."
+            return
+        }
         if prefs.application == .voiceInput {
             if !down {
                 if action == .talk { voiceInput.release(source: key) }
@@ -490,7 +521,7 @@ final class Service: ObservableObject {
     }
 
     private func chatAction(_ input: ChatInput, action: PadAction, down: Bool) {
-        guard !action.isMeet else { return }
+        guard !action.isMeet, !action.isMusic else { return }
         let key = input.padKey
         if !down {
             if action == .modelLayer && models?.ownsSelection != true { endModels() }
@@ -1196,6 +1227,22 @@ final class Service: ObservableObject {
     func openSelectedApp() {
         switch prefs.application {
         case .voiceInput: return
+        case .appleMusic:
+            guard prefs.enabled else { return }
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: AppleMusic.bundle) else {
+                report("Apple Music was not found on this Mac.")
+                return
+            }
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] app, error in
+                DispatchQueue.main.async {
+                    guard let self, self.prefs.controlSelection == .appleMusic else { return }
+                    if error != nil || app?.bundleIdentifier != AppleMusic.bundle {
+                        self.report("Could not open Apple Music.")
+                    }
+                }
+            }
         case .chatGPT: launch(prefs.openApp, token: nil)
         case .googleMeet:
             if !ChromeMeet.openHome() { report("Install Google Chrome to open Google Meet.") }

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "application": "appleMusic",
+  "name": "Apple Music",
+  "buttons": {
+    "r2": "musicSeekForward", "cross": "musicPlayPause", "circle": "musicStop",
+    "square": "musicQueue", "triangle": "musicNowPlaying",
+    "l1": "musicPrevious", "l2": "musicSeekBack", "r1": "musicNext",
+    "touch": "musicMiniPlayer", "up": "musicVolumeUp", "down": "musicVolumeDown",
+    "left": "musicPrevious", "right": "musicNext",
+    "l3": "none", "r3": "none", "options": "musicOpen", "create": "musicSearch"
+  }
+}

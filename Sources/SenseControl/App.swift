@@ -97,7 +97,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             let item = menu.addItem(withTitle: "Language · " + service.prefs.voiceLanguage.shortName,
                 action: nil, keyEquivalent: "")
             item.submenu = choices
-        case .chatGPT, .googleMeet:
+        case .chatGPT, .googleMeet, .appleMusic:
             add("Open " + service.prefs.launchName, #selector(openSelectedApp))
         }
         menu.addItem(.separator())

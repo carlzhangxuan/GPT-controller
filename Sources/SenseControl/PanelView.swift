@@ -91,6 +91,10 @@ struct PanelView: View {
     }()
     private var isMeet: Bool { prefs.application == .googleMeet }
     private var isVoice: Bool { prefs.application == .voiceInput }
+    private var isMusic: Bool { prefs.application == .appleMusic }
+    private var musicFocus: String {
+        service.musicFrontmost ? "Music is in front" : "Bring Music to the front for playback controls."
+    }
     private var meetFocus: String {
         guard prefs.enabled else { return "Controls paused" }
         guard let tab = service.meetLink.current else { return "Controls · Select Meet in Chrome" }
@@ -196,11 +200,12 @@ struct PanelView: View {
                     Label("Applies to all profiles", systemImage: "gearshape").foregroundStyle(.secondary)
                     Spacer()
                 } else {
-                    Image(systemName: isMeet ? "video.fill" : "mic.fill").foregroundStyle(.secondary)
+                    Image(systemName: isMusic ? "music.note" : isMeet ? "video.fill" : "mic.fill")
+                        .foregroundStyle(.secondary)
                     Text(isMeet ? meetFocus : prefs.activityName).lineLimit(1).fixedSize()
                     if !isMeet || !service.status.isEmpty {
                         Text("·").foregroundStyle(.secondary)
-                        Text(service.status.isEmpty ? service.phase.rawValue : service.status)
+                        Text(service.status.isEmpty ? (isMusic ? musicFocus : service.phase.rawValue) : service.status)
                             .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     }
                     Spacer()
@@ -274,7 +279,13 @@ struct PanelView: View {
                 }.frame(maxWidth: .infinity, minHeight: 27)
                 Divider()
                 HStack(spacing: 8) {
-                    if isMeet {
+                    if isMusic {
+                        hint(.musicPrevious, "Previous")
+                        Spacer()
+                        hint(.musicPlayPause, "Play / Pause")
+                        Spacer()
+                        hint(.musicNext, "Next")
+                    } else if isMeet {
                         hint(.meetMic, "Mic")
                         Spacer()
                         hint(.meetCamera, "Camera")
@@ -304,12 +315,14 @@ struct PanelView: View {
                         hint(.cancel, "Cancel")
                     }
                 }
-                Text(isVoice ? "Hold to speak. Release to type in the focused field." : (isMeet ? meetHint : modelHint ?? steerHint))
+                Text(controllerHint)
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: panelSize.width * 0.39)
             VStack(spacing: 12) {
                 Card {
-                    if isMeet {
+                    if isMusic {
+                        musicControls
+                    } else if isMeet {
                         Label("Google Meet", systemImage: "video").font(.headline)
                         meetTabControls
                     } else if isVoice {
@@ -354,14 +367,16 @@ struct PanelView: View {
                         }.buttonStyle(.bordered).controlSize(.regular)
                     }
                 }
-                Card {
-                    HStack {
-                        Label("Mac default input", systemImage: "mic").font(.headline)
-                        Spacer()
-                        Button("Microphone") { selectedInput = .microphone }
-                            .disabled(service.microphone.input == nil)
+                if !isMusic {
+                    Card {
+                        HStack {
+                            Label("Mac default input", systemImage: "mic").font(.headline)
+                            Spacer()
+                            Button("Microphone") { selectedInput = .microphone }
+                                .disabled(service.microphone.input == nil)
+                        }
+                        Text(service.microphone.input?.name ?? "No microphone connected").foregroundStyle(.secondary)
                     }
-                    Text(service.microphone.input?.name ?? "No microphone connected").foregroundStyle(.secondary)
                 }
                 Card {
                     HStack {
@@ -369,7 +384,9 @@ struct PanelView: View {
                         Spacer()
                         Button("Edit") { query = ""; service.tab = 1 }
                     }
-                    if isMeet {
+                    if isMusic {
+                        musicMappingSummary
+                    } else if isMeet {
                         Text("With the linked tab in front, use ⌘D for the mic and ⌘E for the camera. The controller also works with Sense control in front.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else if isVoice {
@@ -379,11 +396,61 @@ struct PanelView: View {
                         Text(steerHint).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer(minLength: 0)
+                    if !isMusic { Spacer(minLength: 0) }
                 }
             }
         }
     }
+    private var controllerHint: String {
+        switch prefs.application {
+        case .appleMusic:
+            guard let key = prefs.key(.musicOpen) else { return musicFocus }
+            return "Press \(key) to bring Music to the front."
+        case .googleMeet: return meetHint
+        case .voiceInput: return "Hold to speak. Release to type in the focused field."
+        case .chatGPT: return modelHint ?? steerHint
+        }
+    }
+
+    @ViewBuilder private var musicControls: some View {
+        HStack {
+            Label("Apple Music", systemImage: "music.note").font(.headline)
+            Spacer()
+            Button("Open Music") {
+                showAppOptions = false
+                service.openSelectedApp()
+            }
+        }
+        Label(musicFocus, systemImage: service.musicFrontmost ? "checkmark.circle.fill" : "macwindow")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text("Volume controls adjust Music only. Your Mac’s output volume stays the same.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var musicMappingSummary: some View {
+        let assigned = PadKey.allCases.filter { prefs[$0] != .none }
+        if assigned.isEmpty {
+            Text("Choose Edit to assign playback controls.").font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        } else {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(assigned) { key in
+                        let action = prefs[key]
+                        HStack(spacing: 6) {
+                            KeyCap(title: key.name, active: service.keys.contains(key))
+                                .frame(width: 68, alignment: .leading)
+                            Text(action.name).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(action.musicShortcut?.title ?? "App")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                }.padding(.trailing, 8)
+            }
+        }
+    }
+
     private func hint(_ action: PadAction, _ message: String) -> some View {
         HStack(spacing: 6) {
             KeyCap(title: prefs.key(action) ?? "—")
@@ -446,27 +513,39 @@ struct PanelView: View {
                                 Divider()
                             }
                             Text("Edit a mapping").font(.headline)
-                            Text(
-                                isVoice ? "Assign dictation, Return or an arrow key to any button." : isMeet
-                                    ? "Choose an action for any button. Select the meeting tab in Chrome."
-                                    : "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
-                            )
+                            Text(mappingInstructions)
                             .font(.callout).foregroundStyle(.secondary).fixedSize(
                                 horizontal: false, vertical: true)
                             Button("Show all buttons") { query = "" }
                         }
                     }
                 }
-                Text(
-                    isVoice ? "Return and the arrow keys work just like the keyboard in the focused app." : isMeet
-                        ? "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
-                        : "Choose an action, then click its Mac shortcut to edit it. Changes save automatically."
-                )
+                Text(mappingHint)
                 .font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
     }
+    private var mappingInstructions: String {
+        switch prefs.application {
+        case .appleMusic: return "Choose a Music action for any button. Its native shortcut appears on the right."
+        case .voiceInput: return "Assign dictation, Return or an arrow key to any button."
+        case .googleMeet: return "Choose an action for any button. Select the meeting tab in Chrome."
+        case .chatGPT:
+            return "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
+        }
+    }
+
+    private var mappingHint: String {
+        switch prefs.application {
+        case .appleMusic: return "Open Music works from any app. Other controls apply only when Music is in front."
+        case .voiceInput: return "Return and the arrow keys work just like the keyboard in the focused app."
+        case .googleMeet:
+            return "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
+        case .chatGPT: return "Choose an action, then click its Mac shortcut to edit it. Changes save automatically."
+        }
+    }
+
     private func bindingList(_ keys: [PadKey], showSteer: Bool = false) -> some View {
         Card {
             VStack(spacing: 8) {
@@ -493,7 +572,10 @@ struct PanelView: View {
                             }
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
-                        if isVoice {
+                        if isMusic {
+                            Text(action.musicShortcut?.title ?? (action == .musicOpen ? "App" : "—"))
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        } else if isVoice {
                             Text(action == .talk ? "Apple Speech" : VoiceDestination.stroke(action).map { Shortcut($0).title } ?? "—")
                                 .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         } else if action == .modelLayer {
@@ -578,8 +660,18 @@ struct PanelView: View {
 
     private var applicationOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(prefs.application.name + " options").font(.headline)
-            if isVoice {
+            if !isMusic { Text(prefs.application.name + " options").font(.headline) }
+            if isMusic {
+                musicControls
+                Divider()
+                Text("Use Control + Option with a mapped key. Choose Keyboard or Mouse to adjust each device’s controls.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Edit mapping") {
+                    showAppOptions = false
+                    query = ""
+                    service.tab = 1
+                }
+            } else if isVoice {
                 VoiceOptions(language: $service.prefs.voiceLanguage)
                 Text("Hold to dictate in the focused app. Changing focus cancels dictation.")
                 Text("Review the text before pressing Return. It can run a command in a terminal.")

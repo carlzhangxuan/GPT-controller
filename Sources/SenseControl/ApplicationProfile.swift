@@ -2,7 +2,7 @@ import ControllerCore
 import Foundation
 
 enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
-    case chatGPT, googleMeet, voiceInput
+    case chatGPT, googleMeet, voiceInput, appleMusic
 
     var id: String { rawValue }
     var name: String {
@@ -10,15 +10,17 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
         case .chatGPT: return "ChatGPT"
         case .googleMeet: return "Google Meet"
         case .voiceInput: return "General Input"
+        case .appleMusic: return "Apple Music"
         }
     }
     var fileName: String { name.replacingOccurrences(of: " ", with: "") + ".json" }
     var actions: [PadAction] { PadAction.allCases.filter(accepts) }
     func accepts(_ action: PadAction) -> Bool {
         switch self {
-        case .chatGPT: return !action.isMeet
+        case .chatGPT: return !action.isMeet && !action.isMusic
         case .googleMeet: return action == .none || action.isMeet
         case .voiceInput: return action == .none || action == .talk || action == .send || action.isArrow
+        case .appleMusic: return action == .none || action.isMusic
         }
     }
 
@@ -85,6 +87,16 @@ struct VoiceInputMapping: ButtonMapping {
     var buttons: [String: PadAction]
 }
 
+struct MusicMapping: ButtonMapping {
+    static let target = ApplicationProfile.appleMusic
+    static let builtIn = loadBuiltIn()
+
+    let schema: Int
+    let application: ApplicationProfile
+    var name: String
+    var buttons: [String: PadAction]
+}
+
 extension ButtonMapping {
     fileprivate static func loadBuiltIn() -> Self {
         guard let data = target.bundledData(), let mapping = try? decode(data)
@@ -118,6 +130,7 @@ extension ButtonMapping {
 
 extension Preferences {
     var meetProfile: MeetMapping { importedMeet ?? .builtIn }
+    var musicProfile: MusicMapping { importedMusic ?? .builtIn }
     var voiceProfile: VoiceInputMapping {
         guard var mapping = importedVoice else { return .builtIn }
         if mapping.name == "Voice Input" { mapping.name = ApplicationProfile.voiceInput.name }
@@ -128,6 +141,7 @@ extension Preferences {
         case .chatGPT: return profile.name
         case .googleMeet: return meetProfile.name
         case .voiceInput: return voiceProfile.name
+        case .appleMusic: return musicProfile.name
         }
     }
     var hasImportedMapping: Bool {
@@ -135,6 +149,7 @@ extension Preferences {
         case .chatGPT: return importedProfile != nil
         case .googleMeet: return importedMeet != nil
         case .voiceInput: return importedVoice != nil
+        case .appleMusic: return importedMusic != nil
         }
     }
     var launchName: String { application == .chatGPT ? appName(openApp) : application.name }
@@ -145,6 +160,7 @@ extension Preferences {
         case .chatGPT: applyProfile(try MappingProfile.decode(data))
         case .googleMeet: importedMeet = try MeetMapping.decode(data)
         case .voiceInput: importedVoice = try VoiceInputMapping.decode(data)
+        case .appleMusic: importedMusic = try MusicMapping.decode(data)
         }
     }
 
@@ -153,6 +169,7 @@ extension Preferences {
         case .chatGPT: applyProfile(nil)
         case .googleMeet: importedMeet = nil
         case .voiceInput: importedVoice = nil
+        case .appleMusic: importedMusic = nil
         }
     }
 
@@ -161,6 +178,7 @@ extension Preferences {
         case .chatGPT: return try exportProfile().encoded()
         case .googleMeet: return try meetProfile.encoded(using: self)
         case .voiceInput: return try voiceProfile.encoded(using: self)
+        case .appleMusic: return try musicProfile.encoded(using: self)
         }
     }
 }
