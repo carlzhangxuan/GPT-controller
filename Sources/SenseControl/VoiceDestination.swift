@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 
-// Voice Input never activates an application. Bind the entire gesture to
+// General Input never activates an application. Bind the entire gesture to
 // one window and one element without reading its contents or the clipboard.
 struct VoiceDestination {
     let isCurrent: () -> Bool

@@ -9,7 +9,7 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .chatGPT: return "ChatGPT"
         case .googleMeet: return "Google Meet"
-        case .voiceInput: return "Voice Input"
+        case .voiceInput: return "General Input"
         }
     }
     var fileName: String { name.replacingOccurrences(of: " ", with: "") + ".json" }
@@ -23,13 +23,15 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
     }
 
     func bundledData() -> Data? {
-        var resource = Bundle.main.url(forResource: fileName, withExtension: nil)
+        // The built-in resource and serialized profile ID predate the display name.
+        let resourceName = self == .voiceInput ? "VoiceInput.json" : fileName
+        var resource = Bundle.main.url(forResource: resourceName, withExtension: nil)
         #if SWIFT_PACKAGE
-            if resource == nil { resource = Bundle.module.url(forResource: fileName, withExtension: nil) }
+            if resource == nil { resource = Bundle.module.url(forResource: resourceName, withExtension: nil) }
         #else
             if resource == nil {
                 resource = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-                    .appendingPathComponent(fileName)
+                    .appendingPathComponent(resourceName)
             }
         #endif
         return resource.flatMap { try? Data(contentsOf: $0) }
@@ -116,7 +118,11 @@ extension ButtonMapping {
 
 extension Preferences {
     var meetProfile: MeetMapping { importedMeet ?? .builtIn }
-    var voiceProfile: VoiceInputMapping { importedVoice ?? .builtIn }
+    var voiceProfile: VoiceInputMapping {
+        guard var mapping = importedVoice else { return .builtIn }
+        if mapping.name == "Voice Input" { mapping.name = ApplicationProfile.voiceInput.name }
+        return mapping
+    }
     var mappingName: String {
         switch application {
         case .chatGPT: return profile.name

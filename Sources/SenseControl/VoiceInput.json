@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "application": "voiceInput",
-  "name": "Voice Input",
+  "name": "General Input",
   "buttons": {
     "r2": "talk", "cross": "send", "circle": "none", "square": "none",
     "triangle": "none", "l1": "none", "l2": "none", "r1": "none",

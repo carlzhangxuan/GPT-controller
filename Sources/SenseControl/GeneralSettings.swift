@@ -6,7 +6,7 @@ struct GeneralSettings: View {
     var body: some View {
         Card {
             HStack(spacing: 10) {
-                Label("Sense control", systemImage: "waveform").font(.headline)
+                Label("Sense Control Pro", systemImage: "waveform").font(.headline)
                 Text("Version " + updates.version.label).font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -15,28 +15,33 @@ struct GeneralSettings: View {
                     Button(updates.checkTitle, action: updates.check)
                         .disabled(!updates.canCheck)
                 }
-            }
-            HStack(spacing: 20) {
-                LoginItemToggle()
-                if updates.supported {
-                    Divider().frame(height: 15)
-                    Toggle("Check for updates automatically", isOn: $updates.checks)
-                        .help("Look for signed updates on GitHub once a day.")
-                    Toggle("Install updates on quit", isOn: $updates.installs)
-                        .disabled(!updates.canInstallAutomatically)
-                        .help(
-                            "Download verified updates in the background and install when you quit Sense control."
-                        )
-                } else {
-                    Spacer()
-                    Text("This build uses manual updates.").foregroundStyle(.secondary)
+            }.frame(height: 24)
+            Divider()
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Text("Startup").fontWeight(.medium).frame(width: 144, alignment: .leading)
+                    LoginItemToggle()
                 }
-            }.toggleStyle(.checkbox).font(.callout)
-            if updates.supported {
-                Text(updates.explanation)
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("Updates").fontWeight(.medium).frame(width: 144, alignment: .leading)
+                    if updates.supported {
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 22) {
+                                Toggle("Check for updates automatically", isOn: $updates.checks)
+                                    .help("Look for signed updates on GitHub once a day.")
+                                Toggle("Install updates on quit", isOn: $updates.installs)
+                                    .disabled(!updates.canInstallAutomatically)
+                                    .help("Download verified updates in the background and install when you quit Sense control.")
+                            }.fixedSize(horizontal: true, vertical: false)
+                            Text(updates.explanation)
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        Text("This build uses manual updates.").foregroundStyle(.secondary)
+                    }
+                }
+            }.toggleStyle(.checkbox)
         }
     }
 }

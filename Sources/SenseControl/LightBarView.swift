@@ -6,49 +6,15 @@ private extension Color {
     }
 }
 
-struct LightBarButton: View {
-    @ObservedObject var lightBar: ControllerLight
-    @State private var showing = false
-
-    var body: some View {
-        Button {
-            showing.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(lightBar.color.map(Color.init(light:)) ?? Color.secondary.opacity(0.36))
-                    .frame(width: 17, height: 6)
-                    .shadow(color: (lightBar.color.map(Color.init(light:)) ?? .clear).opacity(0.65), radius: 3)
-                Text("Light bar")
-                Image(systemName: "chevron.down").font(.caption2)
-            }.fixedSize()
-        }
-        .font(.callout).buttonStyle(.plain)
-        .accessibilityLabel("Light bar")
-        .accessibilityValue(lightBar.status)
-        .help("Light bar · " + lightBar.status)
-        .popover(isPresented: $showing) { LightBarOptions(lightBar: lightBar) }
-    }
-}
-
 struct LightBarOptions: View {
     @ObservedObject var lightBar: ControllerLight
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Light bar", systemImage: "light.strip.2").font(.headline)
-                Spacer()
-                Text(lightBar.status).foregroundStyle(.secondary).font(.callout)
-            }
-            ZStack {
-                let tint = lightBar.color.map(Color.init(light:)) ?? .secondary.opacity(0.16)
-                Capsule().fill(tint).frame(height: 12).blur(radius: 9).opacity(0.56)
-                Capsule().fill(tint).frame(height: 6)
-            }.frame(height: 16).accessibilityHidden(true)
+        SettingsTile(title: "Light bar", symbol: "light.strip.2") {
             Picker("Light mode", selection: $lightBar.mode) {
                 ForEach(LightMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
             }.labelsHidden().pickerStyle(.segmented)
+                .help("Rainbow cycles while idle. Dictation and confirmed Meet microphone states take priority.")
             if lightBar.mode == .system {
                 Text("Use the controller’s original light color.")
                     .foregroundStyle(.secondary)
@@ -70,20 +36,20 @@ struct LightBarOptions: View {
                         legend(.muted, "Meet muted")
                     }
                 }
-                Text(lightBar.mode == .rainbow
-                    ? "Colors cycle while idle. Voice and Meet states take priority."
-                    : "Meet colors appear only when the microphone state is verified.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 0)
             Divider()
-            HStack {
+            HStack(spacing: 8) {
+                let tint = (lightBar.color ?? lightBar.originalColor).map(Color.init(light:)) ?? .secondary.opacity(0.16)
+                Capsule().fill(tint).frame(width: 34, height: 6)
+                    .shadow(color: tint.opacity(0.5), radius: 4).accessibilityHidden(true)
+                Text(lightBar.status).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
                 Button(lightBar.testing ? "Stop test" : "Test light") { lightBar.toggleTest() }
-                    .disabled(!lightBar.canTest)
-                Spacer()
-                Text(testHint).font(.caption).foregroundStyle(.secondary)
-            }
+                    .disabled(!lightBar.canTest).help(testHint)
+            }.frame(minHeight: 24)
         }
-        .font(.callout).padding(18).frame(width: 336)
+        .font(.callout)
     }
 
     private var testHint: String {
