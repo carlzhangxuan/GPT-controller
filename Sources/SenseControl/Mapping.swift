@@ -59,7 +59,7 @@ enum SendKey: String, Codable, CaseIterable {
 }
 struct Preferences: Equatable, Codable {
     // Missing selection means a pre-1.6 installation. Its original ChatGPT
-    // fields keep their existing coding keys and never become Meet overrides.
+    // fields keep their existing coding keys and stay scoped to ChatGPT.
     private var selectedApplication: ApplicationProfile?
     var application: ApplicationProfile {
         get { selectedApplication ?? .chatGPT }
@@ -67,6 +67,13 @@ struct Preferences: Equatable, Codable {
     }
     var importedMeet: MeetMapping?
     var meetBindings: [String: PadAction]?
+    var importedVoice: VoiceInputMapping?
+    var voiceBindings: [String: PadAction]?
+    private var selectedVoiceLanguage: VoiceLanguage?
+    var voiceLanguage: VoiceLanguage {
+        get { selectedVoiceLanguage ?? .chinese }
+        set { selectedVoiceLanguage = newValue }
+    }
     var importedProfile: MappingProfile?
     var profile: MappingProfile { importedProfile?.withPickerDefaults() ?? .builtIn }
     var apps: [String] { [profile.primaryBundle, profile.classicBundle] }
@@ -103,6 +110,8 @@ struct Preferences: Equatable, Codable {
             case .chatGPT: action = bindings[key.rawValue] ?? profile.buttons[key.rawValue] ?? .none
             case .googleMeet:
                 action = meetBindings?[key.rawValue] ?? meetProfile.buttons[key.rawValue] ?? .none
+            case .voiceInput:
+                action = voiceBindings?[key.rawValue] ?? voiceProfile.buttons[key.rawValue] ?? .none
             }
             return application.accepts(action) ? action : .none
         }
@@ -113,6 +122,9 @@ struct Preferences: Equatable, Codable {
             case .googleMeet:
                 if meetBindings == nil { meetBindings = [:] }
                 meetBindings?[key.rawValue] = newValue
+            case .voiceInput:
+                if voiceBindings == nil { voiceBindings = [:] }
+                voiceBindings?[key.rawValue] = newValue
             }
         }
     }

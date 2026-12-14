@@ -37,6 +37,7 @@ struct ChatControls<Node: Hashable> {
     var buttons = [Control]()
     var focused: Node?
     var answerField: Node?
+    var verifiedEditor: Node?
     var truncated = false
     var blockedFocus = false
     var otherFieldFocused: Bool {
@@ -68,6 +69,13 @@ struct ChatControls<Node: Hashable> {
         let config = profile.fields
         let available = fields.filter(\.enabled)
         let named = available.filter { $0.matches(config.identifiers) || $0.matches(config.labels) }
+        // During a toolbar repaint, the microphone and placeholder can vanish.
+        // Reuse only the very same focused, previously verified multiline field.
+        if named.isEmpty, let verifiedEditor, focused == verifiedEditor,
+            let field = available.first(where: { $0.node == verifiedEditor && $0.multiline }),
+            !field.matches(profile.questions.fields), !blockedFocus {
+            return field
+        }
         let mics = microphones
         let candidates =
             named.isEmpty
@@ -134,11 +142,13 @@ extension Composer {
                 root, Float(rect.minX + rect.width * x), Float(rect.maxY - inset), &hit)
             return result == .success ? hit : nil
         }
-        return Controls.scan(
+        var result = Controls.scan(
             profile: profile, queue: queue, window: window,
             focus: Self.element(root, kAXFocusedUIElementAttribute), answer: answerField,
             hint: hint, attribute: { Self.read($0, $1) },
             frame: Self.controlFrame, expired: { ProcessInfo.processInfo.systemUptime >= until })
+        result.verifiedEditor = verifiedEditor
+        return result
     }
 
     func focusEditor(using existing: Controls? = nil) -> Bool {
@@ -151,11 +161,14 @@ extension Composer {
         }
         let candidate = answeringQuestion ? card?.field : snapshot.editor
         guard let editor = candidate, hasOriginalWindow else { return false }
-        if snapshot.focused == editor.node && editorIsFocused(editor.node) { return true }
-        AXUIElementSetAttributeValue(editor.node, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        return editorIsFocused(editor.node)
+        if snapshot.focused != editor.node || !editorIsFocused(editor.node) {
+            AXUIElementSetAttributeValue(editor.node, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            guard editorIsFocused(editor.node) else { return false }
+        }
+        if !answeringQuestion { verifiedEditor = editor.node }
+        return true
     }
-    private func editorIsFocused(_ editor: AXUIElement) -> Bool {
+    func editorIsFocused(_ editor: AXUIElement) -> Bool {
         guard hasOriginalWindow, let actual = Self.element(root, kAXFocusedUIElementAttribute) else {
             return false
         }

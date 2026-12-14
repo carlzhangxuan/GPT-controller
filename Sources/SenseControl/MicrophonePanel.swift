@@ -6,7 +6,7 @@ struct MicrophonePanel: View {
 
     private var status: String {
         guard check.input != nil else { return "Connect a microphone." }
-        if busy { return "ChatGPT dictation in progress" }
+        if busy { return "Dictation in progress" }
         switch check.state {
         case .idle: return "5-second test · Audio stays on Mac"
         case .starting: return "Waiting for microphone…"

@@ -135,7 +135,14 @@ struct ChatKeymap {
     func matches(_ query: String, key: PadKey, prefs: Preferences) -> Bool {
         let action = prefs[key]
         let shortcut = shortcut(action == .modelLayer ? .effortPicker : action, prefs)
-        let aliases: [PadAction: String] = [
+        let aliases: [PadAction: String] = prefs.application == .voiceInput ? [
+            .talk: "Apple voice input speech recognition mic microphone talk dictate dictation",
+            .send: "submit enter return ↩",
+            .up: "dpad d-pad arrow ↑ previous command history",
+            .down: "dpad d-pad arrow ↓ next command history",
+            .left: "dpad d-pad arrow ← back",
+            .right: "dpad d-pad arrow → forward suggestion",
+        ] : [
             .talk: "GPT voice mic microphone speech talk dictate dictation",
             .steer: "queue queued message steer",
             .send: prefs.holdSendMilliseconds > 0 ? "submit enter hold steer queue" : "submit enter",
@@ -173,7 +180,7 @@ struct ChatKeymap {
 
 extension Preferences {
     mutating func moveDictation(to key: PadKey) {
-        guard application == .chatGPT else { return }
+        guard application.accepts(.talk) else { return }
         let previous = self[key]
         guard previous != .talk else { return }
         if let old = PadKey.allCases.first(where: { self[$0] == .talk }) { self[old] = previous }
@@ -187,14 +194,15 @@ extension Preferences {
         shortcutOverrides = dict.isEmpty ? nil : dict
     }
     mutating func restoreDefaults() {
-        if application == .googleMeet {
-            meetBindings = nil
-            return
+        switch application {
+        case .googleMeet: meetBindings = nil
+        case .voiceInput: voiceBindings = nil
+        case .chatGPT:
+            bindings = [:]
+            steerActivationOverride = nil
+            holdSendOverride = nil
+            shortcutOverrides = nil
+            sendKey = .enter
         }
-        bindings = [:]
-        steerActivationOverride = nil
-        holdSendOverride = nil
-        shortcutOverrides = nil
-        sendKey = .enter
     }
 }

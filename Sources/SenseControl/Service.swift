@@ -10,7 +10,7 @@ final class Service: ObservableObject {
             savePreferences(prefs)
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
-                if tab == 3 { tab = 0 }  // The Attack tab exists only in Meet, even with the window closed.
+                if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
                 microphone.cancel()
                 resetMeetLink()
                 rebuttal.clear()
@@ -46,16 +46,33 @@ final class Service: ObservableObject {
     let display: ControllerDisplay
     @Published var editing: PadAction?
     let microphone: MicrophoneCheck
+    private let voiceInput: VoiceInputSession
+    var phaseTitle: String {
+        if prefs.application == .voiceInput && phase != .idle { return status }
+        return phase.rawValue
+    }
     private let savePreferences: (Preferences) -> Void
     init(
         microphone: MicrophoneCheck = MicrophoneCheck(), preferences: Preferences = .load(),
         save: @escaping (Preferences) -> Void = { $0.save() },
-        display: ControllerDisplay = ControllerDisplay()
+        display: ControllerDisplay = ControllerDisplay(), voiceInput: VoiceInputSession = VoiceInputSession()
     ) {
         self.prefs = preferences
         self.savePreferences = save
         self.microphone = microphone
         self.display = display
+        self.voiceInput = voiceInput
+        voiceInput.notify = { [weak self] phase, message in
+            guard let self else { return }
+            self.status = message
+            self.phase = phase
+            guard let app = NSApp else { return }
+            if message.isEmpty || app.isActive {
+                self.hud.hide()
+            } else {
+                self.hud.show(message, live: phase != .idle)
+            }
+        }
     }
     var updateIcon: () -> Void = {}
     private let hub = ControllerHub()
@@ -63,6 +80,9 @@ final class Service: ObservableObject {
     private var gate = VoiceGate()
     private var pressed = PressTracker<PadAction>()
     private var composer: Composer?
+    private weak var finishingComposer: Composer?
+    private typealias SendRequest = ChatSend<AXUIElement>
+    private var pendingSend: SendRequest?
     private var sendPress = TimedPress<Composer>()
     private var joinHold = TimedPress<ChromeMeet>()
     private lazy var meetMic = MeetMediaControl(.mic, report: meetFeedback)
@@ -88,6 +108,7 @@ final class Service: ObservableObject {
         if pendingJoin != nil { status = "Join canceled." }
         joinHold.cancel()
         pendingJoin = nil
+        pendingSend = nil
         actionID &+= 1
         targetPID = nil
         sendPress.cancel()
@@ -116,6 +137,7 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if self.voiceInput.phase != .idle { self.voiceInput.focusLost() }
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                     && self.panelVisible && self.prefs.application == .googleMeet
                 if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
@@ -214,6 +236,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        voiceInput.cancel()
         releaseMeetDevices()
         endModels()
         interrupt()
@@ -250,6 +273,16 @@ final class Service: ObservableObject {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        if prefs.application == .voiceInput {
+            if !down {
+                if action == .talk { voiceInput.release(key) }
+                return
+            }
+            guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
+            if action == .talk { microphone.cancel() }
+            voiceInput.press(key, action: action, language: prefs.voiceLanguage)
+            return
+        }
         if prefs.application == .googleMeet {
             if down {
                 meetButton(key, action)
@@ -284,6 +317,15 @@ final class Service: ObservableObject {
             return
         }
         guard phase == .idle else {
+            if action == .send, let target = finishingComposer, activePID == target.pid,
+                hasControlAccess(), target.hasOriginalWindow,
+                let request = SendRequest(afterRelease: now, phase: phase, editor: target.verifiedEditor,
+                    question: target.answeringQuestion, hold: prefs.holdSendMilliseconds) {
+                pendingSend = request
+                targetPID = target.pid
+                status = "Waiting for the same ChatGPT draft…"
+                return
+            }
             if action == .steer || action == .send { report("Wait for dictation to finish.") }
             return
         }
@@ -549,10 +591,28 @@ final class Service: ObservableObject {
         }
     }
 
-    private func submit(_ target: Composer, attempt: Int = 0) {
+    private func retrySend(_ target: Composer, _ request: SendRequest, failure: String, missingCard: Bool = false) {
+        guard let next = request.retry(at: now) else {
+            // Never use this press for the main draft, but release a dismissed
+            // Question so it cannot capture another minute of Send taps.
+            if missingCard { draft = nil }
+            report(failure)
+            return
+        }
+        let token = actionID
+        status = "Waiting for ChatGPT Send…"
+        DispatchQueue.main.asyncAfter(deadline: .now() + request.retryDelay) { [weak self] in
+            guard let self, self.actionID == token else { return }
+            self.submit(target, request: next)
+        }
+    }
+
+    private func submit(_ target: Composer, request: SendRequest? = nil) {
+        var request = request ?? SendRequest(now: now)
         guard phase == .idle, editing == nil, activePID == target.pid, hasControlAccess(),
             target.hasOriginalWindow
         else { return }
+        guard now < request.deadline else { return report("Send timed out. Review your draft and try again.") }
         targetPID = target.pid
         let delay = gate.remainingSettleTime(now: now)
         if delay > 0 {
@@ -560,50 +620,55 @@ final class Service: ObservableObject {
             status = "Waiting for the draft to settle…"
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.actionID == token else { return }
-                self.submit(target, attempt: attempt)
+                self.submit(target, request: request)
             }
             return
         }
-        let previousCard =
-            draft?.answeringQuestion == true && draft?.hasOriginalWindow == true && now < draftReturnUntil
+        let sameDraft = draft?.pid == target.pid && now < draftReturnUntil && draft?.hasOriginalWindow == true
+        let previousCard = sameDraft && draft?.answeringQuestion == true
         if previousCard { target.answerField = draft?.answerField }
+        if sameDraft && !previousCard { target.verifiedEditor = draft?.verifiedEditor }
         let snapshot = target.controls(queue: false)
         guard !snapshot.blockedFocus else {
             report("Close the search field or dialog before sending.")
             return
         }
-        if snapshot.question != nil || previousCard || target.answeringQuestion {
-            target.answeringQuestion = true
-            submitQuestion(target, card: snapshot.question, attempt: attempt)
+        let question = previousCard || target.answeringQuestion
+        guard request.bind(snapshot, answeringQuestion: question) else {
+            if question && snapshot.question == nil { draft = nil }
+            report("Draft changed. Nothing sent.")
             return
         }
-        let focused = target.focusEditor(using: snapshot)
+        if snapshot.question != nil || question {
+            target.answeringQuestion = true
+            submitQuestion(target, card: snapshot.question, request: request)
+            return
+        }
+        let button = snapshot.draftSend
+        if button?.enabled == false {
+            return retrySend(target, request, failure: "ChatGPT Send is disabled. Check the draft.")
+        }
+        // Delayed gestures can only use the existing focus, never move it.
+        let focused = request.deferred || target.focusEditor(using: snapshot)
         let needsFocus = !focused && prefs.checkFocus
             && (snapshot.otherFieldFocused || !FocusTarget.acceptsInput(pid: target.pid, strict: true))
-        let fallback = needsFocus && keymap.canPressDraftSend(prefs) ? snapshot.draftSend : nil
+        let fallback = needsFocus && keymap.canPressDraftSend(prefs) ? button : nil
         if needsFocus && fallback == nil {
-            guard attempt < 2 else {
-                report(snapshot.truncated
-                    ? "ChatGPT took too long to show the editor. Nothing sent."
-                    : "ChatGPT message field unavailable. Nothing sent.")
-                return
-            }
-            let token = actionID
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
-                guard let self, self.actionID == token else { return }
-                self.submit(target, attempt: attempt + 1)
-            }
-            return
+            return retrySend(target, request, failure: snapshot.truncated
+                ? "ChatGPT took too long to show the editor. Nothing sent."
+                : "ChatGPT message field unavailable. Nothing sent.")
         }
         guard !target.inspect().busy else {
-            report("Wait for ChatGPT to finish dictation.")
-            return
+            return retrySend(target, request, failure: "Wait for ChatGPT to finish dictation.")
         }
         guard target.hasOriginalWindow, activePID == target.pid,
             FocusTarget.acceptsInput(pid: target.pid, strict: prefs.checkFocus && !focused && fallback == nil)
         else { return }
-        if fallback?.enabled == false {
-            report("ChatGPT Send is disabled. Check the draft.")
+        if focused, let editor = snapshot.editor?.node {
+            guard target.editorIsFocused(editor) else { return report("Draft changed. Nothing sent.") }
+        }
+        guard now < request.deadline else {
+            report("Send timed out. Check the draft.")
             return
         }
         guard gate.allowSend(now: now) else {
@@ -624,21 +689,17 @@ final class Service: ObservableObject {
     }
 
     // The card owns this press. Never fall through to Return in the main draft.
-    private func submitQuestion(_ target: Composer, card: Composer.Controls.QuestionCard?, attempt: Int) {
+    private func submitQuestion(_ target: Composer, card: Composer.Controls.QuestionCard?, request: SendRequest) {
         let token = actionID
         guard let action = card?.action, action.enabled else {
-            if attempt < 2 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { [weak self] in
-                    guard let self, self.actionID == token else { return }
-                    self.submit(target, attempt: attempt + 1)
-                }
-            } else {
-                report("Question Send is unavailable. Nothing sent.")
-            }
-            return
+            return retrySend(target, request, failure: "Question Send is unavailable. Nothing sent.",
+                missingCard: card == nil)
         }
-        guard !target.inspect().busy, FocusTarget.acceptsInput(pid: target.pid, strict: false),
-            target.hasOriginalWindow
+        guard !target.inspect().busy else {
+            return retrySend(target, request, failure: "Question not ready. Nothing sent.")
+        }
+        guard FocusTarget.acceptsInput(pid: target.pid, strict: false),
+            target.hasOriginalWindow, now < request.deadline
         else {
             report("Question not ready. Nothing sent.")
             return
@@ -654,7 +715,7 @@ final class Service: ObservableObject {
             guard let self, self.actionID == token, self.phase == .idle, self.editing == nil,
                 self.activePID == target.pid, self.hasControlAccess()
             else { return }
-            guard target.clickQuestionButton(action, point: point) else {
+            guard self.now < request.deadline, target.clickQuestionButton(action, point: point) else {
                 self.report("Question button moved or changed. Nothing sent.")
                 return
             }
@@ -860,6 +921,7 @@ final class Service: ObservableObject {
 
     func openSelectedApp() {
         switch prefs.application {
+        case .voiceInput: return
         case .chatGPT: launch(prefs.openApp, token: nil)
         case .googleMeet:
             if !ChromeMeet.openHome() { report("Install Google Chrome to open Google Meet.") }
@@ -946,6 +1008,7 @@ final class Service: ObservableObject {
         }
         phase = gate.phase
         let token = gate.generation
+        finishingComposer = composer
         // Give a newly opened composer a moment to replace the start button on a very short tap.
         let delay = composer?.isHold == true ? 0 : max(0, 0.20 - (now - recordingSince))
         if delay > 0 {
@@ -964,7 +1027,7 @@ final class Service: ObservableObject {
             }
             return
         }
-        // Never toggle twice. A separate press of Send is required after the composer returns to idle.
+        // Never toggle twice. Only an explicit, separate Send gesture can submit.
         self.composer = nil
         if !ok {
             resetVoice()
@@ -976,18 +1039,30 @@ final class Service: ObservableObject {
     private func waitForDraft(_ composer: Composer, token: Int, attempt: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self, self.gate.active(token), self.phase == .finishing else { return }
-            if attempt < 36, composer.app.isActive, composer.inspect().busy {
+            if let pending = self.pendingSend, self.now >= pending.deadline {
+                self.pendingSend = nil
+                self.report("Send timed out. Review your draft and try again.")
+            }
+            let busy = composer.app.isActive && composer.inspect().busy
+            if attempt < 36, busy {
                 self.waitForDraft(composer, token: token, attempt: attempt + 1)
             } else {
                 if composer.hasOriginalWindow {
                     self.draft = composer
                     self.draftReturnUntil = self.now + 60
-                    _ = composer.focusEditor()
+                    if self.pendingSend == nil { _ = composer.focusEditor() }
                     if composer.answeringQuestion {
                         self.status = "Question answer ready. Press Send to submit."
                     }
                 }
+                let pending = self.pendingSend
                 self.resetVoice()
+                if let pending {
+                    guard !busy, self.draft === composer, self.activePID == composer.pid else {
+                        return self.report("Draft unavailable. Nothing sent.")
+                    }
+                    self.submit(composer, request: pending)
+                }
             }
         }
     }
@@ -1001,6 +1076,8 @@ final class Service: ObservableObject {
         if phase == .listening || phase == .finishing { gate.lockAfterDictation(now: now) }
         gate.reset()
         composer = nil
+        pendingSend = nil
+        finishingComposer = nil
         phase = .idle
     }
     private func report(_ message: String, tabNotice: Bool = false) {

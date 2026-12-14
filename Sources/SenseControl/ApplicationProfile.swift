@@ -2,13 +2,14 @@ import ControllerCore
 import Foundation
 
 enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
-    case chatGPT, googleMeet
+    case chatGPT, googleMeet, voiceInput
 
     var id: String { rawValue }
     var name: String {
         switch self {
         case .chatGPT: return "ChatGPT"
         case .googleMeet: return "Google Meet"
+        case .voiceInput: return "Voice Input"
         }
     }
     var fileName: String { name.replacingOccurrences(of: " ", with: "") + ".json" }
@@ -17,6 +18,7 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .chatGPT: return !action.isMeet
         case .googleMeet: return action == .none || action.isMeet
+        case .voiceInput: return action == .none || action == .talk || action == .send || action.isArrow
         }
     }
 
@@ -34,45 +36,109 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-// A Meet profile can reassign actions. It never supplies a browser, URL,
-// shortcut, selector or a way to leave a call.
-struct MeetMapping: Codable, Equatable {
+enum VoiceLanguage: String, Codable, CaseIterable, Identifiable {
+    case chinese = "zh-CN"
+    case english = "en-US"
+    case japanese = "ja-JP"
+
+    var id: String { rawValue }
+    var locale: Locale { Locale(identifier: rawValue) }
+    var name: String { self == .chinese ? "Chinese (Simplified)" : shortName }
+    var shortName: String {
+        switch self {
+        case .chinese: return "Chinese"
+        case .english: return "English"
+        case .japanese: return "Japanese"
+        }
+    }
+}
+
+// Button-only profiles can remap a fixed set of actions. They can't supply
+// custom keystrokes, commands, apps, URLs or accessibility selectors.
+protocol ButtonMapping: Codable, Equatable {
+    static var target: ApplicationProfile { get }
+    var schema: Int { get }
+    var application: ApplicationProfile { get }
+    var name: String { get }
+    var buttons: [String: PadAction] { get set }
+}
+
+struct MeetMapping: ButtonMapping {
+    static let target = ApplicationProfile.googleMeet
+    static let builtIn = loadBuiltIn()
+
     let schema: Int
     let application: ApplicationProfile
     var name: String
     var buttons: [String: PadAction]
+}
 
-    static let builtIn: MeetMapping = {
-        guard let data = ApplicationProfile.googleMeet.bundledData(), let mapping = try? decode(data)
-        else { fatalError("Missing or invalid Google Meet mapping.") }
+struct VoiceInputMapping: ButtonMapping {
+    static let target = ApplicationProfile.voiceInput
+    static let builtIn = loadBuiltIn()
+
+    let schema: Int
+    let application: ApplicationProfile
+    var name: String
+    var buttons: [String: PadAction]
+}
+
+extension ButtonMapping {
+    fileprivate static func loadBuiltIn() -> Self {
+        guard let data = target.bundledData(), let mapping = try? decode(data)
+        else { fatalError("Missing or invalid \(target.name) mapping.") }
         return mapping
-    }()
+    }
 
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= 262144 else { throw MappingProfile.Invalid(reason: "Mapping exceeds 256 KB.") }
         let value = try JSONDecoder().decode(Self.self, from: data)
-        guard value.schema == 1, value.application == .googleMeet,
+        guard value.schema == 1, value.application == target,
             !value.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             value.name.count <= 64, Set(value.buttons.keys) == Set(PadKey.allCases.map(\.rawValue)),
-            value.buttons.values.allSatisfy(ApplicationProfile.googleMeet.accepts)
+            value.buttons.values.allSatisfy(target.accepts)
         else {
-            throw MappingProfile.Invalid(reason: "Use a Google Meet profile with all 17 controller buttons.")
+            throw MappingProfile.Invalid(reason: "Use a \(target.name) profile with all 17 controller buttons.")
         }
         return value
+    }
+
+    fileprivate func encoded(using prefs: Preferences) throws -> Data {
+        var result = self
+        for key in PadKey.allCases { result.buttons[key.rawValue] = prefs[key] }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(result)
+        _ = try Self.decode(data)
+        return data
     }
 }
 
 extension Preferences {
     var meetProfile: MeetMapping { importedMeet ?? .builtIn }
-    var mappingName: String { application == .chatGPT ? profile.name : meetProfile.name }
-    var hasImportedMapping: Bool { application == .chatGPT ? importedProfile != nil : importedMeet != nil }
+    var voiceProfile: VoiceInputMapping { importedVoice ?? .builtIn }
+    var mappingName: String {
+        switch application {
+        case .chatGPT: return profile.name
+        case .googleMeet: return meetProfile.name
+        case .voiceInput: return voiceProfile.name
+        }
+    }
+    var hasImportedMapping: Bool {
+        switch application {
+        case .chatGPT: return importedProfile != nil
+        case .googleMeet: return importedMeet != nil
+        case .voiceInput: return importedVoice != nil
+        }
+    }
     var launchName: String { application == .chatGPT ? appName(openApp) : application.name }
-    var activityName: String { application == .chatGPT ? "ChatGPT dictation" : "Google Meet" }
+    var activityName: String { application == .chatGPT ? "ChatGPT dictation" : application.name }
 
     mutating func importActiveProfile(_ data: Data) throws {
         switch application {
         case .chatGPT: applyProfile(try MappingProfile.decode(data))
         case .googleMeet: importedMeet = try MeetMapping.decode(data)
+        case .voiceInput: importedVoice = try VoiceInputMapping.decode(data)
         }
     }
 
@@ -80,20 +146,15 @@ extension Preferences {
         switch application {
         case .chatGPT: applyProfile(nil)
         case .googleMeet: importedMeet = nil
+        case .voiceInput: importedVoice = nil
         }
     }
 
     func exportActiveProfile() throws -> Data {
         switch application {
         case .chatGPT: return try exportProfile().encoded()
-        case .googleMeet:
-            var result = meetProfile
-            for key in PadKey.allCases { result.buttons[key.rawValue] = self[key] }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(result)
-            _ = try MeetMapping.decode(data)
-            return data
+        case .googleMeet: return try meetProfile.encoded(using: self)
+        case .voiceInput: return try voiceProfile.encoded(using: self)
         }
     }
 }

@@ -4,6 +4,7 @@ Voice controls for macOS with a DualSense over USB or Bluetooth.
 
 - **ChatGPT** — Hold **R2** to dictate, release to review, then tap **×** to send.
 - **Google Meet in Chrome** — When muted, hold **R2** to talk. Release to mute again.
+- **Voice Input** — Hold **R2** to dictate into the focused app in Chinese, English or Japanese. **×** presses Return.
 
 [<img src="Assets/Sense-control.webp" width="560" alt="DualSense R2 voice controls in ChatGPT and Google Meet">](https://github.com/carlzhangxuan/GPT-controller/releases/download/v1.9.3/Sense-control.mp4)
 

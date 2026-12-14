@@ -33,12 +33,39 @@ final class ProfileMenuTests: XCTestCase {
         XCTAssertEqual(menu.item(withTitle: "Google Meet")?.state, .on)
         XCTAssertEqual(menu.item(withTitle: "ChatGPT")?.state, .off)
         XCTAssertNotNil(menu.item(withTitle: "Open Google Meet"))
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "Voice Input"))
+        XCTAssertEqual(saved.map(\.application), [.googleMeet, .voiceInput])
+        app.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.item(withTitle: "Voice Input")?.state, .on)
+        XCTAssertEqual(menu.item(withTitle: "Google Meet")?.state, .off)
+        XCTAssertNil(menu.item(withTitle: "Open ChatGPT"))
+        XCTAssertNil(menu.item(withTitle: "Open Google Meet"))
         service.prefs.application = .chatGPT
         app.menuNeedsUpdate(menu)
         XCTAssertEqual(menu.item(withTitle: "ChatGPT")?.state, .on)
         XCTAssertEqual(menu.item(withTitle: "Google Meet")?.state, .off)
         XCTAssertNotNil(menu.item(withTitle: "Open ChatGPT"))
         XCTAssertEqual(menu.items.filter { $0.representedObject is String }.count, choices.count)
+    }
+
+    func testLanguageSubmenuPersistsOnlyInVoiceInput() throws {
+        var saved = [Preferences]()
+        var preferences = Preferences()
+        preferences.application = .voiceInput
+        let service = Service(preferences: preferences, save: { saved.append($0) })
+        let app = SenseControlApp(service: service)
+        let menu = buildMenu(app)
+        let choices = try XCTUnwrap(menu.item(withTitle: "Language · Chinese")?.submenu)
+        XCTAssertEqual(choices.items.map(\.title), VoiceLanguage.allCases.map(\.name))
+        XCTAssertEqual(choices.items.filter { $0.state == .on }.count, 1)
+        choices.performActionForItem(at: choices.indexOfItem(withTitle: "Japanese"))
+        XCTAssertEqual(saved.map(\.voiceLanguage), [.japanese])
+        app.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.item(withTitle: "Language · Japanese")?.submenu?.item(withTitle: "Japanese")?.state, .on)
+        service.prefs.application = .chatGPT
+        app.menuNeedsUpdate(menu)
+        XCTAssertNil(menu.item(withTitle: "Language · Japanese"))
+        XCTAssertEqual(service.prefs.voiceLanguage, .japanese)
     }
 
     func testQuickSwitchPreservesPauseAndMappingsWithThePanelClosed() {
@@ -84,16 +111,17 @@ final class ProfileMenuTests: XCTestCase {
         let app = SenseControlApp(service: service)
         let menu = buildMenu(app)
         service.button(.r2, 1)
-        for profile in [ApplicationProfile.googleMeet, .chatGPT, .googleMeet] {
+        for profile in [ApplicationProfile.googleMeet, .voiceInput, .chatGPT, .googleMeet] {
             menu.performActionForItem(at: menu.indexOfItem(withTitle: profile.name))
             app.menuNeedsUpdate(menu)
-            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [profile.name])
+            let checked = menu.items.filter { $0.representedObject is String && $0.state == .on }
+            XCTAssertEqual(checked.map(\.title), [profile.name])
             XCTAssertEqual(service.prefs.application, profile)
             service.button(.r2, 0.9)
             XCTAssertNil(service.lastKey)
             XCTAssertEqual(service.phase, .idle)
         }
-        XCTAssertEqual(saved, [.googleMeet, .chatGPT, .googleMeet])
+        XCTAssertEqual(saved, [.googleMeet, .voiceInput, .chatGPT, .googleMeet])
         service.button(.r2, 0)
         XCTAssertTrue(service.keys.isEmpty)
         service.button(.r2, 1)

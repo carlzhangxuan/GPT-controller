@@ -1,6 +1,6 @@
 # Sense control guide
 
-[ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
+[ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [Voice Input](#voice-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
 
 ## Updates and launch at login
 
@@ -12,9 +12,17 @@ People using 1.10.0 or earlier need to [download the update-enabled version](htt
 
 ## Select a profile
 
-Click the controller icon in the Mac menu bar, then choose **ChatGPT** or **Google Meet** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.
+Click the controller icon in the Mac menu bar, then choose **ChatGPT**, **Google Meet** or **Voice Input** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.
 
 In **Overview**, check that the controller is connected and Accessibility is enabled. Use **Mapping** to search for a button, action or shortcut. **Restore defaults** clears only the selected profile’s overrides. Pause controls from the menu bar before gaming.
+
+## Voice Input
+
+1. Choose **Voice Input** in Overview. Click **Set up Voice Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.
+2. Focus a text field in an app such as Notes or Mail, or a prompt in Terminal or iTerm. Hold **R2**, wait for **Listening**, speak and release. Keep the field focused while the final text arrives. Changing the field, window, profile or language cancels dictation.
+3. Review the inserted line. **×** presses Return, which can **execute a command** in a terminal or add a newline in an editor. Presses during dictation are ignored. The D-pad sends ordinary arrow keys. Command history and accepting a suggestion with **→** depend on the active shell or CLI.
+
+Voice Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
 
 ## ChatGPT dictation
 
@@ -23,7 +31,7 @@ In **Overview**, check that the controller is connected and Accessibility is ena
 1. Open a chat in the ChatGPT desktop app. Click its **Dictate** microphone once to handle any first-use prompts, then stop dictation. Allow microphone access for **ChatGPT**. Use a microphone available to your Mac. [Sony’s compatibility guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/) describes the controller microphone limitations.
 2. Hold **R2**. Wait for ChatGPT’s dictation indicator, speak, then release. Review the draft before pressing **×**. The first launch may take a moment. Releasing before the app is ready cancels the pending start.
 
-3. Tap **×** to send. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
+3. Tap **×** to send. With the default mapping, a tap just after release can wait up to two seconds for the same focused ChatGPT draft. If the editor changes or Send stays disabled, review the draft and try again. If the message is queued, tap **□** to Steer it. To change focus behavior, open the options beside **Overview → Application**. Turn off **Bring ChatGPT forward from other apps** to limit dictation to ChatGPT and Sense control.
 
 ## Check your microphone
 
@@ -180,6 +188,6 @@ The **toggle** mode taps the mapped shortcut on press and release. **hold** send
 
 ## Privacy and operation
 
-ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 require no microphone permission for Sense control. **Test mic** measures input levels for five seconds without saving, playing back, transcribing or transmitting audio. **Rebuttal → Mac input** uses the microphone for on-device transcription only after you click Start. **Meet captions** reads the text provided by Meet. See [Rebuttal](#rebuttal) for how text is handled. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
+ChatGPT records and processes dictation under its own settings. [OpenAI’s dictation FAQ](https://help.openai.com/en/articles/12168547-voice-dictation-faq) explains transcription and audio retention. Viewing the input name and using R2 in the ChatGPT profile require no microphone permission for Sense control. **Test mic** measures input levels for five seconds without saving, playing back, transcribing or transmitting audio. **Rebuttal → Mac input** uses the microphone for on-device transcription only after you click Start. **Meet captions** reads the text provided by Meet. See [Rebuttal](#rebuttal) for how text is handled. Explicit Copy and Paste mappings send the corresponding keyboard shortcuts.
 
 Only one controller is active at a time. A disconnect, pause or app switch interrupts a pending hold. The app checks the foreground target for editing and sending, ignores send presses during a hold, and looks for ongoing transcription before sending. It cannot confirm that ChatGPT accepted a key event. Check the native recording indicator and the draft, especially after an update. Avoid manually toggling dictation during a hold. If the microphone remains active, stop it in ChatGPT and verify the shortcut and mode.
