@@ -31,6 +31,9 @@ final class Service: ObservableObject {
                 rebuttal.stop()
                 resetMeetLink()
             }
+            if sessionActive && prefs.controlSelection != oldValue.controlSelection {
+                speakers.activate(prefs.controlSelection)
+            }
             configureDesktop()
             refreshKeyboardLight()
             updateLight()
@@ -76,6 +79,7 @@ final class Service: ObservableObject {
     @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
     let microphone: MicrophoneCheck
     let outputCheck: OutputCheck
+    let speakers: SpeakerRouter
     private let voiceInput: VoiceInputSession
     var phaseTitle: String {
         if prefs.application == .voiceInput && phase != .idle { return status }
@@ -84,7 +88,7 @@ final class Service: ObservableObject {
     private let savePreferences: (Preferences) -> Void
     init(
         microphone: MicrophoneCheck = MicrophoneCheck(), outputCheck: OutputCheck = OutputCheck(),
-        preferences: Preferences = .load(),
+        speakers: SpeakerRouter = SpeakerRouter(), preferences: Preferences = .load(),
         save: @escaping (Preferences) -> Void = { $0.save() },
         display: ControllerDisplay = ControllerDisplay(), voiceInput: VoiceInputSession = VoiceInputSession()
     ) {
@@ -92,6 +96,7 @@ final class Service: ObservableObject {
         self.savePreferences = save
         self.microphone = microphone
         self.outputCheck = outputCheck
+        self.speakers = speakers
         self.display = display
         self.voiceInput = voiceInput
         voiceInput.notify = { [weak self] phase, message in
@@ -175,6 +180,8 @@ final class Service: ObservableObject {
             self?.configureDesktop()
             self?.refreshKeyboardLight()
         }
+        speakers.observe()
+        speakers.activate(prefs.controlSelection)
         microphone.observe()
         loadShortcuts()
         refresh()
@@ -292,7 +299,9 @@ final class Service: ObservableObject {
 
     func refreshInputs(force: Bool = false) {
         guard sessionActive else { return }
-        if force || (panelVisible && NSApp.isActive && tab <= 2) || desktopEnabled ||
+        let checkPanel = force || (panelVisible && NSApp.isActive && tab <= 2)
+        if checkPanel { speakers.refresh() }
+        if checkPanel || desktopEnabled ||
             (prefs.enabled && keyboardLight.effect != .device) {
             inputs.refresh(force: force)
         }
@@ -484,6 +493,7 @@ final class Service: ObservableObject {
         configureDesktop()
         updateLight()
         suspendPanel()
+        speakers.activate(.off)
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }

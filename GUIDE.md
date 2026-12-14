@@ -28,9 +28,19 @@ These shortcuts take priority over all app profiles, including imported mappings
 
 Choose **Off** to pause app shortcuts, temporary desktop button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
-In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
+In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** holds shared settings and the default speaker. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
 Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT, Google Meet and Apple Music use their own bindings, even if you have customized General Input.
+
+### Choose a speaker
+
+Use **Speaker** at the bottom of the **Global Settings** sidebar to pick a shared output. The initial **Mac Default** leaves your Mac output alone. Every profile, including Apple Music, has a **Speaker** menu in its sidebar and in the menu bar.
+
+- **Use Global Setting** inherits the shared choice.
+- **Mac Default** bypasses the shared choice for this profile.
+- A device such as **DualSense · USB** selects that output when you choose it and when the profile starts. The controller appears whenever macOS lists its USB output, regardless of headphone detection.
+
+Speaker changes the Mac output for **all apps following the system default**. Apps with their own output settings may keep using those. A manual switch in macOS takes priority until you reselect an output or switch profiles. **Mac Default**, **Off** and quitting restore the previous output only if it is still available and Sense Control still controls the route. If a saved output is unavailable, reconnect it and select it again. To try an output without changing the default, use [Sound → Test output](#check-your-microphone).
 
 ## Input devices
 

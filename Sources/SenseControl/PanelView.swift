@@ -748,7 +748,7 @@ struct PanelView: View {
                     "Use the controller with Chrome or Sense control in front. Keyboard and mouse mappings work only when the linked Meet tab is in front."
                 )
                 Text(
-                    "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."
+                    "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the input selected in Sound."
                 )
                 Text(joinHint)
                 Button("Edit Meet mapping") {

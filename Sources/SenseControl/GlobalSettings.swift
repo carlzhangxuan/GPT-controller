@@ -101,6 +101,7 @@ struct GlobalSettings: View {
                     }
                 }
                 Spacer(minLength: 0)
+                SpeakerPicker(router: service.speakers, profile: nil)
                 Divider()
                 Button("Bluetooth settings", systemImage: "antenna.radiowaves.left.and.right") {
                     Service.settings("com.apple.BluetoothSettings")

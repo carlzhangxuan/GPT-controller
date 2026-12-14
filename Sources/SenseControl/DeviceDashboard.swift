@@ -38,11 +38,11 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 9) {
                 application()
                 Divider()
                 HStack {
-                    Text("INPUT DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
+                    Text("DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
                     Spacer()
                     Text("\(available.count) of \(profile.inputKinds.count)").font(.callout).monospacedDigit()
                     Button { service.refreshInputs(force: true) } label: {
@@ -51,10 +51,11 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                     .buttonStyle(.plain).disabled(devices.refreshing)
                     .accessibilityLabel("Refresh devices").help("Check connected devices")
                 }.foregroundStyle(.secondary)
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     ForEach(profile.inputKinds) { kind in deviceButton(kind) }
                 }
                 Spacer(minLength: 0)
+                SpeakerPicker(router: service.speakers, profile: profile)
                 Divider()
                 HStack {
                     Image(systemName: "accessibility")
@@ -166,7 +167,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                 Circle().fill(connected ? Color.connected : Color.secondary.opacity(0.36))
                     .frame(width: 7, height: 7)
             }
-            .padding(.horizontal, 10).frame(height: 65)
+            .padding(.horizontal, 10).frame(minHeight: 50, idealHeight: 65, maxHeight: 65)
             .background(active ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 11))
             .contentShape(Rectangle())
         }.disabled(!connected).buttonStyle(.plain)
