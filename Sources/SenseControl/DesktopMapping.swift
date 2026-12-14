@@ -24,6 +24,7 @@ extension DesktopTrigger {
     static let actions: [PadAction] = [.none, .talk, .send, .steer, .cancel, .lineBreak, .newChat,
         .undo, .redo, .copy, .paste, .selectAll, .delete, .left, .right, .up, .down, .home, .end]
     static let mouseButtons = [2, 3, 4]
+    static let boltButtons = [5, 6]
     static let keyCodes: [UInt16] = Shortcut.names.keys.sorted {
         let lhs = Shortcut.names[$0]!, rhs = Shortcut.names[$1]!
         func group(_ name: String) -> Int {
@@ -37,7 +38,7 @@ extension DesktopTrigger {
 
     var supported: Bool {
         switch self {
-        case .mouse(let button): return Self.mouseButtons.contains(button)
+        case .mouse(let button): return Self.mouseButtons.contains(button) || Self.boltButtons.contains(button)
         case .key(let code): return Shortcut.names[code] != nil
         }
     }
@@ -50,6 +51,8 @@ extension DesktopTrigger {
             case 2: return "Middle click"
             case 3: return "Back · Button 4"
             case 4: return "Forward · Button 5"
+            case 5: return "Haptic Sense"
+            case 6: return "Gesture button"
             default: return "Mouse button"
             }
         }
@@ -58,6 +61,8 @@ extension DesktopTrigger {
     var id: String {
         switch self {
         case .key(let code): return "key.\(code)"
+        case .mouse(5): return "mouse.mx4.haptic"
+        case .mouse(6): return "mouse.mx4.gesture"
         case .mouse(let number): return "mouse.\(number)"
         }
     }
@@ -146,15 +151,26 @@ struct DesktopTarget: Equatable {
 struct DesktopPlan: Equatable {
     var keys = Set<UInt16>()
     var mouse = Set<Int>()
+    var direct = Set<Int>()
+    var master: DesktopHID?
     var conflicts = Set<DesktopTrigger>()
-    var empty: Bool { keys.isEmpty && mouse.isEmpty }
+    var empty: Bool { keys.isEmpty && mouse.isEmpty && direct.isEmpty }
 
     init() {}
 
-    init(prefs: Preferences, keymap: ChatKeymap, keyboardPresent: Bool, mousePresent: Bool) {
+    init(prefs: Preferences, keymap: ChatKeymap, keyboardPresent: Bool, mousePresent: Bool, mice: [DesktopHID] = []) {
         guard prefs.enabled, prefs.activeDesktopBindings?.isEmpty == false else { return }
         if mousePresent {
             mouse = Set(DesktopTrigger.mouseButtons.filter { prefs.desktopAction(.mouse($0)) != .none })
+            let extra = DesktopTrigger.boltButtons.filter { prefs.desktopAction(.mouse($0)) != .none }
+            let candidates = mice.filter { MasterSlot($0) != nil }
+            // Back/Forward can be delivered as Bolt notifications instead of
+            // standard mouse events. Only switch sources for a single mouse.
+            let sides = mice.count == 1 ? mouse.intersection([3, 4]) : []
+            if (!extra.isEmpty || !sides.isEmpty) && candidates.count == 1 {
+                direct = Set(extra).union(sides)
+                master = candidates.first
+            }
         }
         if keyboardPresent {
             // Reserve every outgoing ChatGPT combination, including custom profile

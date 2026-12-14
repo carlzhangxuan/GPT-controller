@@ -24,10 +24,14 @@ final class Service: ObservableObject {
                 loadShortcuts()
             }
             if !prefs.enabled {
+                microphone.cancel()
+                if tab != 2 { tab = 0 }
+                status = ""
                 rebuttal.stop()
                 resetMeetLink()
             }
             configureDesktop()
+            refreshKeyboardLight()
             updateLight()
             updateIcon()
         }
@@ -52,12 +56,15 @@ final class Service: ObservableObject {
     private var panelEvents = Set<AnyCancellable>()
     let display: ControllerDisplay
     let lightBar = ControllerLight()
+    let keyboardLight = KeyboardLight()
     private var sessionActive = false
     private var refreshTimer: Timer?
     private var lightMicrophone: Bool?
     @Published var editing: PadAction?
     let inputs = InputDevices()
     private let triggers = DesktopTriggers()
+    private let masterButtons = MasterButtons()
+    private var boltActive = Set<Int>()
     private var desktopTarget: DesktopTarget?
     private var desktopBindingsChanged = false
     private var desktopHeld = [DesktopTrigger: PadAction]()
@@ -148,7 +155,10 @@ final class Service: ObservableObject {
     func start() {
         sessionActive = true
         lightBar.modeChanged = { [weak self] in self?.updateLight() }
-        inputs.changed = { [weak self] in self?.configureDesktop() }
+        inputs.changed = { [weak self] in
+            self?.configureDesktop()
+            self?.refreshKeyboardLight()
+        }
         microphone.observe()
         loadShortcuts()
         refresh()
@@ -188,6 +198,7 @@ final class Service: ObservableObject {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
                     self?.sessionActive = false
+                    self?.keyboardLight.stop()
                     self?.configureDesktop()
                     self?.updateLight()
                     self?.suspendPanel()
@@ -260,12 +271,20 @@ final class Service: ObservableObject {
             status = ""
         }
     }
+    private func refreshKeyboardLight() {
+        // No HID traffic from a Service used purely for rendering or tests.
+        guard sessionActive else { return }
+        keyboardLight.update(enabled: prefs.enabled, devices: inputs.current)
+    }
+
     func refreshInputs(force: Bool = false) {
         guard sessionActive else { return }
-        if force || (panelVisible && NSApp.isActive && tab <= 1) || desktopEnabled {
+        if force || (panelVisible && NSApp.isActive && tab <= 2) || desktopEnabled ||
+            (prefs.enabled && keyboardLight.effect != .device) {
             inputs.refresh(force: force)
         }
         configureDesktop()
+        refreshKeyboardLight()
     }
 
     private var desktopEnabled: Bool {
@@ -286,7 +305,8 @@ final class Service: ObservableObject {
         }
         let target = currentDesktopTarget
         let next = target == nil ? DesktopPlan() : DesktopPlan(prefs: prefs, keymap: keymap,
-            keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty)
+            keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty,
+            mice: inputs.current.mice)
         guard desktopBindingsChanged || desktopTarget != target || desktopPlan != next else { return }
         desktopBindingsChanged = false
         desktopGeneration &+= 1
@@ -294,6 +314,8 @@ final class Service: ObservableObject {
         desktopHeld.removeAll()
         desktopTarget = target
         desktopPlan = next
+        boltActive.removeAll()
+        if next.direct.isEmpty { masterButtons.stop() }
         // Registration changes can swallow the old up event. End only the
         // gestures owned by those inputs, leaving controller holds intact.
         if case .desktop = gate.owner, phase == .opening || phase == .listening { interrupt() }
@@ -303,7 +325,7 @@ final class Service: ObservableObject {
         meetCamera.releaseDesktopHold()
         guard let target else { return }
         let token = desktopGeneration
-        let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
+        let receive: (DesktopTrigger, Bool) -> Void = { [weak self] input, down in
             guard let self, self.desktopGeneration == token else { return }
             guard self.currentDesktopTarget == target else {
                 self.configureDesktop()
@@ -318,7 +340,38 @@ final class Service: ObservableObject {
                 self.route(.desktop(input), action: action, down: false)
             }
         }
+        let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
+            if case .mouse(let number) = input, self?.boltActive.contains(number) == true { return }
+            receive(input, down)
+        }
         unavailableTriggers = failures.union(next.conflicts)
+        if !next.direct.isEmpty {
+            masterButtons.configure(mouse: next.master, buttons: next.direct,
+                receive: { [weak self] button, down in
+                    if self?.boltActive.contains(button) == true { receive(.mouse(button), down) }
+                },
+                unavailable: { [weak self] missing in
+                    guard let self, self.desktopGeneration == token else { return }
+                    let failed = missing.subtracting(next.mouse)
+                    let previous = self.boltActive
+                    self.boltActive = next.direct.subtracting(missing)
+                    self.unavailableTriggers.formUnion(failed.map(DesktopTrigger.mouse))
+                    self.unavailableTriggers.subtract(self.boltActive.map(DesktopTrigger.mouse))
+                    // An event source may change while a key is down. Cancel
+                    // the old gesture; never turn a lost up into Send or Join.
+                    for number in previous.symmetricDifference(self.boltActive) {
+                        let trigger = DesktopTrigger.mouse(number)
+                        guard self.desktopHeld.removeValue(forKey: trigger) != nil else { continue }
+                        let source = ChatInput.desktop(trigger)
+                        if self.gate.owner == source { self.interrupt() }
+                        self.voiceInput.cancelHold(source: source)
+                        self.meetMic.release(source: source)
+                        self.meetCamera.release(source: source)
+                        if self.pendingJoin == source { self.cancelAction() }
+                    }
+                    if !failed.isEmpty { self.status = "MX Master 4 button unavailable. Check Mapping." }
+                })
+        }
         if !unavailableTriggers.isEmpty { status = "Some inputs are unavailable. Check Mapping." }
     }
 
@@ -343,7 +396,7 @@ final class Service: ObservableObject {
     // A controller event must never display an authorization prompt or open System Settings.
     private func hasControlAccess() -> Bool {
         refresh()
-        if !access { status = "Accessibility is off. Open Settings in Overview." }
+        if !access { status = "Enable Accessibility in Global Settings." }
         return access
     }
     func openAccessibility() {
@@ -392,6 +445,7 @@ final class Service: ObservableObject {
     func stop() {
         refreshTimer?.invalidate()
         refreshTimer = nil
+        keyboardLight.stop()
         sessionActive = false
         configureDesktop()
         updateLight()
@@ -404,6 +458,7 @@ final class Service: ObservableObject {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        guard prefs.enabled else { return }
         route(.pad(key), action: action, down: down)
     }
 

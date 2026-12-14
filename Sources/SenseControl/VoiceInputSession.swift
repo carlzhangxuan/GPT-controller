@@ -149,6 +149,10 @@ final class VoiceInputSession {
 
     // Unregistering a desktop trigger can discard its release event. Other
     // devices and a recognition already finishing after a release remain valid.
+    func cancelHold(source: ChatInput) {
+        if owner == source { cancel() }
+    }
+
     func cancelDesktopHold() {
         if case .desktop = owner { cancel() }
     }

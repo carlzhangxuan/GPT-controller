@@ -6,31 +6,6 @@ private extension Color {
     }
 }
 
-struct LightBarButton: View {
-    @ObservedObject var lightBar: ControllerLight
-    @State private var showing = false
-
-    var body: some View {
-        Button {
-            showing.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Capsule()
-                    .fill(lightBar.color.map(Color.init(light:)) ?? Color.secondary.opacity(0.36))
-                    .frame(width: 17, height: 6)
-                    .shadow(color: (lightBar.color.map(Color.init(light:)) ?? .clear).opacity(0.65), radius: 3)
-                Text("Light bar")
-                Image(systemName: "chevron.down").font(.caption2)
-            }.fixedSize()
-        }
-        .font(.callout).buttonStyle(.plain)
-        .accessibilityLabel("Light bar")
-        .accessibilityValue(lightBar.status)
-        .help("Light bar · " + lightBar.status)
-        .popover(isPresented: $showing) { LightBarOptions(lightBar: lightBar) }
-    }
-}
-
 struct LightBarOptions: View {
     @ObservedObject var lightBar: ControllerLight
 

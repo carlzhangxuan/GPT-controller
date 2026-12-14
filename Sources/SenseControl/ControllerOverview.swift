@@ -6,6 +6,7 @@ struct ControllerOverview: View {
     @ObservedObject var lightBar: ControllerLight
     let keys: Set<PadKey>
     let connected: Bool
+    let settings: () -> Void
     @State private var showDetails = false
     @State private var showColors = false
     @AppStorage("showControllerProductPhoto") private var showProductPhoto = false
@@ -109,7 +110,10 @@ struct ControllerOverview: View {
                     Button("Auto") { display.manual = nil }.buttonStyle(.link)
                 }
                 Spacer(minLength: 3)
-                LightBarButton(lightBar: lightBar)
+                Button(action: settings) {
+                    Label(lightBar.status, systemImage: "light.strip.2")
+                }.buttonStyle(.link).help("Light bar · Global Settings")
+                    .accessibilityLabel("Light bar · " + lightBar.status)
                 if finish != nil {
                     Button {
                         angles = .zero

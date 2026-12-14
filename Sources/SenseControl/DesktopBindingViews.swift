@@ -24,7 +24,7 @@ private struct KeyboardSummary: View {
             Text(keyboards.map { $0.name + " · " + $0.transport }.joined(separator: "   /   "))
                 .foregroundStyle(.secondary).lineLimit(2)
             Spacer()
-            if keyboards.contains(where: { $0.id.contains(":0b05:") }),
+            if keyboards.contains(where: { $0.id.contains(":0b05:") && PeripheralModel.match($0, kind: .keyboard) == nil }),
                 let gear = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.asus.acgearmac") {
                 Button("Armoury Crate Gear") { NSWorkspace.shared.open(gear) }.buttonStyle(.link)
             }
@@ -35,6 +35,7 @@ private struct KeyboardSummary: View {
 struct KeyboardOverview: View {
     @ObservedObject var service: Service
     let keyboards: [DesktopHID]
+    var back: (() -> Void)? = nil
     @State private var query = ""
 
     private var profile: ApplicationProfile { service.prefs.application }
@@ -79,6 +80,9 @@ struct KeyboardOverview: View {
     var body: some View {
         Card {
             HStack {
+                if let back {
+                    Button(action: back) { Image(systemName: "chevron.left") }.accessibilityLabel("Keyboard overview")
+                }
                 Text(profile.name + " shortcuts").font(.title2.weight(.semibold))
                 Spacer()
                 if profile == .chatGPT { Button("Rescan ChatGPT") { service.rescan() } }
@@ -143,7 +147,10 @@ struct DesktopBindingsView: View {
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.logi.optionsplus")
     }
     private var items: [DesktopTrigger] {
-        if mouse { return DesktopTrigger.mouseButtons.map(DesktopTrigger.mouse) }
+        if mouse {
+            let direct = mice.filter { MasterSlot($0) != nil }.count == 1
+            return (DesktopTrigger.mouseButtons + (direct ? DesktopTrigger.boltButtons : [])).map(DesktopTrigger.mouse)
+        }
         return DesktopTrigger.keyCodes.map(DesktopTrigger.key).filter { trigger in
             let action = service.prefs.desktopAction(trigger)
             if assignedOnly && action == .none { return false }
@@ -159,8 +166,9 @@ struct DesktopBindingsView: View {
                 Text(mouse ? "Mouse buttons" : "Keyboard mapping").font(.title2.weight(.semibold))
                 Spacer()
                 if !mouse {
-                    Button(profile.name + " shortcuts") { service.tab = 0 }
-                } else if mouse, let options = logiOptions {
+                    let hasPreview = keyboards.contains { PeripheralModel.match($0, kind: .keyboard) == .azothExtreme }
+                    Button(hasPreview ? "Keyboard overview" : profile.name + " shortcuts") { service.tab = 0 }
+                } else if mouse, let options = logiOptions, !mice.contains(where: { PeripheralModel.match($0, kind: .mouse) == .mxMaster4 }) {
                     Button("Open Logi Options+") { NSWorkspace.shared.open(options) }
                 }
                 Button("Restore defaults") { service.prefs.restoreDesktop(mouse: mouse) }
@@ -204,7 +212,7 @@ struct DesktopBindingsView: View {
                 }
             }
             if mouse, logiOptions != nil {
-                Text("Use Logi Options+ for pointer speed and scrolling. If a side button opens Actions Ring, assign it to Back or Forward there first.")
+                Text("Middle, Back and Forward use macOS events. Haptic Sense and Gesture require an available Logi Bolt connection.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(mouse ? "Side buttons must send standard Back and Forward clicks."
@@ -234,14 +242,7 @@ struct DesktopBindingsView: View {
                         Text(gesture(action)).foregroundStyle(.secondary)
                     }
                 }
-                Picker(trigger.title, selection: Binding(
-                    get: { service.prefs.desktopAction(trigger) },
-                    set: { service.prefs.assign($0, to: trigger) }
-                )) {
-                    ForEach(profile.desktopActions) { item in
-                        Text(item == .none ? "System default" : profile.actionTitle(item)).tag(item)
-                    }
-                }.labelsHidden().frame(width: 178).accessibilityLabel(trigger.title)
+                DesktopActionPicker(service: service, trigger: trigger)
             }.frame(height: 38).padding(.horizontal, 6)
             Divider()
         }

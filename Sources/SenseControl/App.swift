@@ -31,7 +31,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         main.addItem(withTitle: "Sense control", action: nil, keyEquivalent: "").submenu = appMenu
         NSApp.mainMenu = main
         panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 798, height: 548),
+            contentRect: NSRect(x: 0, y: 0, width: 1084, height: 664),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         panel.identifier = ChromeMeet.panelIdentifier
         panel.title = "Sense Control Pro"
@@ -52,17 +52,18 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         show()
     }
     private func icon() {
+        let selection = service.prefs.controlSelection
         let symbol =
-            !service.prefs.enabled
-            ? "pause.circle"
+            selection == .off
+            ? "power"
             : (service.phase != .idle
                 ? "waveform" : (service.controller != nil ? "gamecontroller.fill" : "gamecontroller"))
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Sense control")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip =
-            service.prefs.application.name + " · "
-            + (service.prefs.enabled ? service.phaseTitle : "Paused")
+        item.button?.toolTip = selection == .off
+            ? "Sense Control Pro · Off"
+            : selection.name + " · " + service.phaseTitle
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -73,17 +74,18 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         add(service.controller ?? "Waiting for DualSense", nil)
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Profile"))
-        for profile in ApplicationProfile.allCases {
+        for profile in ControlSelection.allCases {
             let entry = menu.addItem(
                 withTitle: profile.name, action: #selector(selectProfile(_:)), keyEquivalent: "")
             entry.target = self
             entry.representedObject = profile.rawValue
-            entry.state = service.prefs.application == profile ? .on : .off
+            entry.state = service.prefs.controlSelection == profile ? .on : .off
         }
         menu.addItem(.separator())
         add("Open Sense control", #selector(show), ",")
-        add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
-        if service.prefs.application == .voiceInput {
+        switch service.prefs.controlSelection {
+        case .off: break
+        case .voiceInput:
             let choices = NSMenu()
             for language in VoiceLanguage.allCases {
                 let item = choices.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)),
@@ -95,7 +97,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             let item = menu.addItem(withTitle: "Language · " + service.prefs.voiceLanguage.shortName,
                 action: nil, keyEquivalent: "")
             item.submenu = choices
-        } else {
+        case .chatGPT, .googleMeet:
             add("Open " + service.prefs.launchName, #selector(openSelectedApp))
         }
         menu.addItem(.separator())
@@ -107,17 +109,19 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private var canSelectProfile: Bool { service.editing == nil && NSApp?.modalWindow == nil }
     @objc private func selectProfile(_ sender: NSMenuItem) {
         guard canSelectProfile, let id = sender.representedObject as? String,
-            let profile = ApplicationProfile(rawValue: id), service.prefs.application != profile
+            let profile = ControlSelection(rawValue: id), service.prefs.controlSelection != profile
         else { return }
-        service.prefs.application = profile
+        service.prefs.controlSelection = profile
     }
-    @objc private func toggle() { service.prefs.enabled.toggle() }
     @objc private func selectLanguage(_ sender: NSMenuItem) {
-        guard service.prefs.application == .voiceInput, let choice = sender.representedObject as? VoiceLanguage,
+        guard service.prefs.controlSelection == .voiceInput, let choice = sender.representedObject as? VoiceLanguage,
             service.phase == .idle else { return }
         service.prefs.voiceLanguage = choice
     }
-    @objc private func openSelectedApp() { service.openSelectedApp() }
+    @objc private func openSelectedApp() {
+        guard service.prefs.controlSelection != .off else { return }
+        service.openSelectedApp()
+    }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func show() {
         service.refresh()
@@ -139,7 +143,9 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
 extension SenseControlApp: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(selectLanguage(_:)) { return service.phase == .idle }
+        if menuItem.action == #selector(selectLanguage(_:)) {
+            return service.prefs.controlSelection == .voiceInput && service.phase == .idle
+        }
         return menuItem.action != #selector(selectProfile(_:)) || canSelectProfile
     }
 }

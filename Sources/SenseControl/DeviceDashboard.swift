@@ -7,6 +7,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
     @ObservedObject var devices: InputDevices
     @ObservedObject var microphone: MicrophoneCheck
     @Binding var selected: InputKind?
+    let settings: (SettingsSection) -> Void
     @ViewBuilder var application: () -> Application
     @ViewBuilder var controller: () -> Overview
     @ViewBuilder var mapping: () -> Mapping
@@ -50,7 +51,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                     if service.access {
                         Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.connected)
                     } else {
-                        Button("Open Settings") { service.openAccessibility() }.buttonStyle(.link)
+                        Button("Review access") { settings(.general) }.buttonStyle(.link)
                     }
                 }.font(.callout)
             }
@@ -79,13 +80,20 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
         case .controller:
             if isMapping { mapping() } else { controller() }
         case .keyboard:
-            if !isMapping {
+            if !isMapping, let keyboard = PeripheralModel.connected(.azothExtreme, in: snapshot) {
+                AzothOverview(service: service, keyboard: keyboard) { settings(.keyboard) }
+            } else if !isMapping {
                 KeyboardOverview(service: service, keyboards: snapshot.keyboards)
             } else {
                 DesktopBindingsView(service: service, mouse: false, keyboards: snapshot.keyboards)
             }
         case .mouse:
-            DesktopBindingsView(service: service, mouse: true, mice: snapshot.mice)
+            if !isMapping, let mouse = PeripheralModel.connected(.mxMaster4, in: snapshot) {
+                MasterOverview(service: service, mouse: mouse,
+                    direct: snapshot.mice.filter { MasterSlot($0) != nil }.count == 1) { settings(.mouse) }
+            } else {
+                DesktopBindingsView(service: service, mouse: true, mice: snapshot.mice)
+            }
         case .microphone:
             Card {
                 heading("Microphone", symbol: "mic.fill")
@@ -119,8 +127,8 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
         case .controller:
             guard let name = service.controller else { return "Not connected" }
             return name.replacingOccurrences(of: " Wireless Controller", with: "")
-        case .keyboard: return name(snapshot.keyboards) ?? "Not connected"
-        case .mouse: return name(snapshot.mice) ?? (snapshot.receivers ? "Receiver only" : "Not connected")
+        case .keyboard: return PeripheralModel.connected(.azothExtreme, in: snapshot)?.name ?? name(snapshot.keyboards) ?? "Not connected"
+        case .mouse: return PeripheralModel.connected(.mxMaster4, in: snapshot)?.name ?? name(snapshot.mice) ?? (snapshot.receivers ? "Receiver only" : "Not connected")
         case .microphone: return microphone.input?.name ?? "No input"
         case .camera: return camera?.name ?? "Not connected"
         }

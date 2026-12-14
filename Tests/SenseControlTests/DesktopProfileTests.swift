@@ -16,6 +16,28 @@ final class DesktopProfileTests: XCTestCase {
         DesktopPlan(prefs: prefs, keymap: ChatKeymap(), keyboardPresent: keyboard, mousePresent: mouse)
     }
 
+    func testBoltAssignmentsUseAnIdentifiedMouseAndPreserveNativeFallback() {
+        var p = Preferences()
+        let bolt = DesktopHID(id: "usb:046d:c548:00000001:2", name: "MX Master 4", transport: "Logi Bolt", isReceiver: false)
+        let bluetooth = DesktopHID(id: "bluetooth:046d:0000:00000002", name: "MX Master 4", transport: "Bluetooth", isReceiver: false)
+        func mapping(_ mice: [DesktopHID]) -> DesktopPlan {
+            DesktopPlan(prefs: p, keymap: ChatKeymap(), keyboardPresent: false, mousePresent: !mice.isEmpty, mice: mice)
+        }
+        XCTAssertTrue(mapping([bolt]).empty)
+        p.assign(.talk, to: .mouse(3))
+        p.assign(.send, to: .mouse(5))
+        XCTAssertEqual(mapping([bolt]).direct, [3, 5])
+        XCTAssertEqual(mapping([bolt]).mouse, [3])
+        XCTAssertEqual(DesktopTrigger.mouse(5).id, "mouse.mx4.haptic")
+        XCTAssertEqual(mapping([bluetooth]).mouse, [3])
+        XCTAssertTrue(mapping([bluetooth]).direct.isEmpty)
+        XCTAssertEqual(mapping([bolt, bluetooth]).direct, [5])
+        XCTAssertTrue(mapping([bolt, bolt]).direct.isEmpty)
+        XCTAssertTrue(mapping([]).empty)
+        p.controlSelection = .off
+        XCTAssertTrue(mapping([bolt]).empty)
+    }
+
     func testFirstLaunchUsesGeneralButAStoredPreProfileConfigurationKeepsChatGPT() throws {
         let defaults = try isolatedDefaults()
         let fresh = Preferences.load(from: defaults)
