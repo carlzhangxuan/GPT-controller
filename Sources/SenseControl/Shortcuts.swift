@@ -21,6 +21,17 @@ struct Shortcut: Codable, Equatable {
         111: "F12", 115: "Home", 116: "PageUp", 117: "Del", 118: "F4", 119: "End", 120: "F2", 121: "PageDown",
         122: "F1", 123: "←", 124: "→", 125: "↓", 126: "↑",
     ]
+    // Full-size boards and extended function rows are available in General Input.
+    // Keep profile parsing and the compact ANSI artwork on their original table.
+    static let generalNames: [CGKeyCode: String] = names.merging([
+        105: "F13", 107: "F14", 113: "F15", 106: "F16", 64: "F17", 79: "F18", 80: "F19", 90: "F20",
+        65: "Keypad .", 67: "Keypad *", 69: "Keypad Plus", 71: "Keypad Clear", 75: "Keypad /",
+        76: "Keypad Enter", 78: "Keypad -", 81: "Keypad =", 82: "Keypad 0", 83: "Keypad 1",
+        84: "Keypad 2", 85: "Keypad 3", 86: "Keypad 4", 87: "Keypad 5", 88: "Keypad 6",
+        89: "Keypad 7", 91: "Keypad 8", 92: "Keypad 9", 10: "ISO §",
+        114: "Help / Insert",
+    ]) { existing, _ in existing }
+
     init(_ stroke: KeyStroke) {
         code = stroke.code
         flags = stroke.modifiers.rawValue
@@ -59,7 +70,7 @@ struct Shortcut: Codable, Equatable {
         if mods.contains(.maskCommand) && !symbols { name += "Cmd+" }
         if mods.contains(.maskShift) { name += symbols ? "⇧" : "Shift+" }
         if mods.contains(.maskCommand) && symbols { name += "⌘" }
-        return name + (Self.names[code] ?? "?")
+        return name + (Self.generalNames[code] ?? "?")
     }
     func valid(for action: PadAction) -> Bool {
         guard Self.names[code] != nil else { return false }
@@ -182,6 +193,7 @@ struct ChatKeymap {
             key.rawValue, key.name, action.name, shortcut?.text ?? "", shortcut?.title ?? "",
             aliases[action] ?? "", key == .cross ? "x" : "",
         ]
+        if let custom = prefs.generalAction(for: .pad(key)) { values += custom.searchTerms }
         if let shortcut = action.meetDevice?.shortcut { values += [shortcut.text, shortcut.title] }
         let term = normalize(query)
         let shortcutSymbols = Set("⌘⇧⌥⌃")
@@ -199,7 +211,10 @@ extension Preferences {
         guard application.accepts(.talk), !globalShortcuts.reserves(key) else { return }
         let previous = self[key]
         guard previous != .talk else { return }
-        if let old = PadKey.allCases.first(where: { activeAction(for: $0) == .talk }) { self[old] = previous }
+        if let old = PadKey.allCases.first(where: { activeAction(for: $0) == .talk }) {
+            if let custom = generalAction(for: .pad(key)) { assignGeneral(custom, to: .pad(old)) }
+            else { self[old] = previous }
+        }
         self[key] = .talk
     }
     mutating func setShortcut(_ shortcut: Shortcut?, for action: PadAction) {
@@ -212,7 +227,9 @@ extension Preferences {
     mutating func restoreDefaults() {
         switch application {
         case .googleMeet: meetBindings = nil
-        case .voiceInput: voiceBindings = nil
+        case .voiceInput:
+            voiceBindings = nil
+            clearGeneral(prefix: "pad.")
         case .appleMusic: musicBindings = nil
         case .chatGPT:
             bindings = [:]

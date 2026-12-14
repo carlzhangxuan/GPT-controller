@@ -214,6 +214,9 @@ extension Service {
         save.allowedContentTypes = [.json]
         save.nameFieldStringValue = prefs.application.fileName
         save.prompt = "Export"
+        if prefs.application == .voiceInput {
+            save.message = "Only standard controller actions are portable. Custom actions stay on this Mac and export as unassigned."
+        }
         guard save.runModal() == .OK, let url = save.url else { return }
         do {
             try prefs.exportActiveProfile().write(to: url, options: .atomic)
