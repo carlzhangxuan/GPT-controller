@@ -4,7 +4,12 @@ import Metal
 
 enum PadResources {
     static func url(_ file: String) -> URL? {
-        let path = "Controller3D/" + file
+        AppResource.url("Controller3D/" + file)
+    }
+}
+
+enum AppResource {
+    static func url(_ path: String) -> URL? {
         if let url = Bundle.main.url(forResource: path, withExtension: nil) { return url }
         #if SWIFT_PACKAGE
             guard Bundle.main.bundleURL.pathExtension != "app" else { return nil }

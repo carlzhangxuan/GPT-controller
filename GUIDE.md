@@ -16,7 +16,9 @@ New installations start with **General Input**, the system-wide profile. Upgrade
 
 Choose **Off** to stop shortcuts, temporary button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
-In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** groups startup, updates, permissions and device settings shared across profiles.
+In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
+
+Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT and Google Meet use their own bindings, even if you have customized General Input.
 
 ## Input devices
 
@@ -52,7 +54,7 @@ Under **OLED display**, click **Design image…**, choose **Wave**, **Halo** or 
 
 ### MX Master 4
 
-In **Overview → Mouse**, hover over a button name to locate it on the mouse, then choose an action. **Haptic Sense** and **Gesture button** require one recognized MX Master 4 on a compatible Logi Bolt receiver. Left click, right click and scrolling keep their usual behavior. **Global Settings → Mouse** links to macOS Mouse settings and to Logi Options+ when installed.
+In **Overview → Mouse**, hover over a button name to locate it on the mouse, then choose an action. The [graphite MX Master 4 image](Assets/CREDITS.md#mx-master-4) is bundled for offline use. Mouse color is illustrative. **Haptic Sense** and **Gesture button** require one recognized MX Master 4 on a compatible Logi Bolt receiver. Left click, right click and scrolling keep their usual behavior. **Global Settings → Mouse** links to macOS Mouse settings and to Logi Options+ when installed.
 
 With a single mouse, Sense control can also read Back and Forward directly through Bolt when the receiver already reports them. If another app handles the same button, both actions may run. Return the assignment to **System default** to stop the Sense control action. Sense control leaves existing Bolt assignments intact and requests only temporary control of supported extra buttons.
 

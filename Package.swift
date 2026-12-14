@@ -11,6 +11,7 @@ let package = Package(
             name: "SenseControl", dependencies: ["ControllerCore"],
             resources: [
                 .copy("ChatGPT.json"), .copy("GoogleMeet.json"), .copy("VoiceInput.json"), .copy("Controller3D"),
+                .copy("MXMaster4.png"),
             ]),
         .testTarget(name: "SenseControlTests", dependencies: ["SenseControl", "ControllerCore"]),
     ]

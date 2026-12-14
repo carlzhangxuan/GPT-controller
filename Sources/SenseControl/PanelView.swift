@@ -149,18 +149,18 @@ struct PanelView: View {
                         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
                 }
                 Spacer()
+                Picker("Profile", selection: $service.prefs.controlSelection) {
+                    ForEach(ControlSelection.allCases) { option in
+                        Text(option.name).tag(option)
+                    }
+                }.frame(width: 190).disabled(service.editing != nil)
+            }.overlay {
                 Picker("View", selection: $service.tab) {
                     Text("Overview").tag(0)
                     if prefs.enabled { Text("Mapping").tag(1) }
                     if prefs.enabled && isMeet { Text("Rebuttal").tag(3) }
                     Text("Global Settings").tag(2)
                 }.labelsHidden().pickerStyle(.segmented).frame(width: isMeet ? 401 : 325)
-                Spacer()
-                Picker("Profile", selection: $service.prefs.controlSelection) {
-                    ForEach(ControlSelection.allCases) { option in
-                        Text(option.name).tag(option)
-                    }
-                }.frame(width: 190).disabled(service.editing != nil)
             }.padding(.horizontal, 24).frame(height: 62)
             Divider()
             Group {

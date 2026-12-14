@@ -21,6 +21,38 @@ enum SettingsSection: String, CaseIterable {
     }
 }
 
+/// Give both control columns the same width and baseline even as their contents change.
+struct SettingsTile<Content: View>: View {
+    let title: String
+    let symbol: String
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol)
+                .font(.headline).frame(height: 24)
+            content()
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.08)))
+    }
+}
+
+private struct DeviceSettings<Preview: View, Controls: View>: View {
+    var controlHeight: CGFloat = 228
+    @ViewBuilder let preview: () -> Preview
+    @ViewBuilder let controls: () -> Controls
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Card { preview() }
+            HStack(alignment: .top, spacing: 16) { controls() }
+                .frame(height: controlHeight)
+        }
+    }
+}
+
 struct GlobalSettings: View {
     @ObservedObject var service: Service
     @ObservedObject var devices: InputDevices
@@ -42,28 +74,32 @@ struct GlobalSettings: View {
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
             Card {
-                Text("Global settings").font(.title3.bold())
-                Text("Shared across profiles").font(.callout).foregroundStyle(.secondary)
-                Divider()
-                ForEach(SettingsSection.allCases, id: \.self) { item in
-                    let selected = active == item
-                    Button { section = item } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: item.symbol).font(.system(size: 18, weight: .medium))
-                                .frame(width: 30).foregroundStyle(selected ? Color.accentColor : .secondary)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.rawValue).font(.headline)
-                                Text(connected(item) ? item.subtitle : "Not connected")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }.padding(.horizontal, 8).frame(height: 60)
-                        .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(!connected(item))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Global Settings").font(.title3.bold())
+                    Text("Shared across profiles").font(.callout).foregroundStyle(.secondary)
                 }
-                Spacer()
+                Divider()
+                VStack(spacing: 6) {
+                    ForEach(SettingsSection.allCases, id: \.self) { item in
+                        let selected = active == item
+                        Button { section = item } label: {
+                            HStack(spacing: 9) {
+                                Image(systemName: item.symbol).font(.system(size: 18, weight: .medium))
+                                    .frame(width: 30).foregroundStyle(selected ? Color.accentColor : .secondary)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.rawValue).font(.headline)
+                                    Text(connected(item) ? item.subtitle : "Not connected")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }.padding(.horizontal, 8).frame(height: 62)
+                            .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(!connected(item))
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                Spacer(minLength: 0)
                 Divider()
                 Button("Bluetooth settings", systemImage: "antenna.radiowaves.left.and.right") {
                     Service.settings("com.apple.BluetoothSettings")
@@ -90,70 +126,96 @@ struct GlobalSettings: View {
             GeneralSettings(updates: updates)
             Card {
                 Label("macOS permissions", systemImage: "lock.shield").font(.headline)
-                HStack {
-                    Text("Accessibility")
-                    Spacer()
-                    if service.access {
-                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.connected)
-                    }
-                    Button("Open Settings") { service.openAccessibility() }
-                }
-                Text("Allow Sense Control to use your mappings in the focused app.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .frame(height: 24)
                 Divider()
-                Text("Microphone, speech and camera access is requested only when you use those features.")
-                    .font(.callout).foregroundStyle(.secondary)
-                HStack {
-                    Button("Microphone") { Service.settings("com.apple.preference.security?Privacy_Microphone") }
-                    Button("Speech Recognition") { Service.settings("com.apple.preference.security?Privacy_SpeechRecognition") }
-                    Button("Camera") { Service.settings("com.apple.preference.security?Privacy_Camera") }
+                VStack(spacing: 0) {
+                    permission("Accessibility", detail: "Send your mapped shortcuts and pointer actions.", allowed: service.access) {
+                        service.openAccessibility()
+                    }
+                    permission("Microphone", detail: "Use dictation and test your input level.") {
+                        Service.settings("com.apple.preference.security?Privacy_Microphone")
+                    }
+                    permission("Speech Recognition", detail: "Transcribe speech with Apple Speech.") {
+                        Service.settings("com.apple.preference.security?Privacy_SpeechRecognition")
+                    }
+                    permission("Camera", detail: "Preview video on this Mac.") {
+                        Service.settings("com.apple.preference.security?Privacy_Camera")
+                    }
                 }
             }
             Card {
-                Label("Off at any time", systemImage: "power").font(.headline)
-                Text("Choose Off in the profile menu to release mapped buttons and lighting. Your assignments stay saved. Select a profile to resume.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Image(systemName: "power").font(.title3).foregroundStyle(.secondary)
+                    Text("Choose **Profile → Off** to release buttons and lighting. Your mappings stay saved.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 
+    private func permission(_ title: String, detail: String, allowed: Bool = false, open: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(title).fontWeight(.medium).frame(width: 144, alignment: .leading)
+            Text(detail).font(.callout).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            if allowed {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .font(.callout).foregroundStyle(Color.connected)
+            }
+            Button("Open Settings", action: open).accessibilityLabel("Open " + title + " Settings")
+        }.frame(maxHeight: .infinity)
+    }
+
     private var controller: some View {
-        HStack(alignment: .top, spacing: 16) {
+        DeviceSettings {
+            ControllerSettingsPreview(display: service.display, light: service.lightBar, keys: service.keys)
+        } controls: {
             LightBarOptions(lightBar: service.lightBar)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
-            Card {
-                Label("Thumbsticks", systemImage: "gamecontroller").font(.headline)
-                Text("Pointer controls are used by the ChatGPT profile.").foregroundStyle(.secondary)
-                HStack {
-                    Text("Speed")
-                    Slider(value: $service.prefs.pointerSpeed, in: 200...1900).accessibilityLabel("Pointer speed")
-                    Text("\(Int(service.prefs.pointerSpeed))").monospacedDigit().frame(width: 42)
-                }
-                HStack {
-                    Text("Dead zone")
-                    Slider(value: $service.prefs.deadZone, in: 0.08...0.40).accessibilityLabel("Dead zone")
-                    Text(service.prefs.deadZone, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit().frame(width: 42)
+            SettingsTile(title: "Thumbsticks", symbol: "gamecontroller") {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 12) {
+                    GridRow {
+                        Text("Speed")
+                        Slider(value: $service.prefs.pointerSpeed, in: 200...1900).accessibilityLabel("Pointer speed")
+                        Text("\(Int(service.prefs.pointerSpeed))").monospacedDigit().frame(width: 42, alignment: .trailing)
+                    }
+                    GridRow {
+                        Text("Dead zone")
+                        Slider(value: $service.prefs.deadZone, in: 0.08...0.40).accessibilityLabel("Dead zone")
+                        Text(service.prefs.deadZone, format: .percent.precision(.fractionLength(0)))
+                            .monospacedDigit().frame(width: 42, alignment: .trailing)
+                    }
                 }
                 Toggle("Reverse scrolling", isOn: $service.prefs.invertScroll)
+                Spacer(minLength: 0)
+                Divider()
+                Text("ChatGPT · Left stick moves the pointer, right scrolls.")
+                    .font(.callout).foregroundStyle(.secondary).frame(minHeight: 24)
             }
         }
     }
 
     private func mouseSettings(_ device: DesktopHID) -> some View {
-        Card {
+        DeviceSettings(controlHeight: 156) {
             ProductHeader(model: .mxMaster4, device: device) {
-                Button("macOS Mouse") { Service.settings("com.apple.Mouse-Settings.extension") }
-                VendorButton(model: .mxMaster4)
+                Link("Logitech ↗", destination: MasterMousePhoto.productPage).font(.callout)
             }
-            MasterMouseArtwork().frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-            Label("Button control", systemImage: "cursorarrow.click").font(.headline)
-            Text("Map middle click, Back and Forward in each profile. Haptic Sense and Gesture require an available Bolt connection. Off and Quit return temporary controls to the mouse.")
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Use macOS for tracking and scrolling or Logi Options+ for haptics and the thumb wheel.")
-                .font(.callout).foregroundStyle(.secondary)
+            MasterMousePhoto()
+        } controls: {
+            SettingsTile(title: "Button mapping", symbol: "cursorarrow.click") {
+                Text("Assign buttons in each profile’s Mouse overview. Haptic Sense and Gesture require Logi Bolt.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text("Off and Quit release temporary controls.").font(.callout).frame(height: 24)
+            }
+            SettingsTile(title: "Tracking and scrolling", symbol: "computermouse") {
+                Text("Adjust tracking and scrolling in macOS. Use Logi Options+ for haptics and the thumb wheel.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                HStack {
+                    Button("macOS Mouse") { Service.settings("com.apple.Mouse-Settings.extension") }
+                    VendorButton(model: .mxMaster4)
+                }.frame(height: 24)
+            }
         }
     }
 }
@@ -175,71 +237,71 @@ private struct KeyboardSettings: View {
     private let swatches = [0.0, 0.075, 0.15, 0.36, 0.5, 0.6, 0.75, 0.92]
 
     var body: some View {
-        VStack(spacing: 14) {
-            Card {
-                ProductHeader(model: .azothExtreme, device: keyboard) {
-                    VendorButton(model: .azothExtreme)
-                }
-                KeyboardImage(light: light).padding(.bottom, 6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        DeviceSettings {
+            ProductHeader(model: .azothExtreme, device: keyboard) {
+                VendorButton(model: .azothExtreme)
             }
-            HStack(alignment: .top, spacing: 14) {
-                Card {
+            KeyboardImage(light: light).padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } controls: {
+            SettingsTile(title: "Backlight", symbol: "sun.max") {
+                Picker("Backlight mode", selection: $light.effect) {
+                    ForEach(KeyboardEffect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).disabled(!light.available)
+                if light.effect == .solid || light.effect == .breathe {
+                    HStack(spacing: 13) {
+                        ForEach(swatches, id: \.self) { hue in
+                            Button { light.hue = hue } label: {
+                                Circle().fill(Color(hue: hue, saturation: 0.88, brightness: 0.96))
+                                    .frame(width: 19, height: 19)
+                                    .overlay(Circle().stroke(.primary.opacity(0.2)))
+                                    .padding(3)
+                                    .overlay(Circle().stroke(Color.primary.opacity(light.hue == hue ? 0.75 : 0), lineWidth: 1.5))
+                            }.buttonStyle(.plain).accessibilityLabel("Hue \(Int(hue * 360)) degrees")
+                        }
+                    }.disabled(!light.available)
+                }
+                if light.effect != .device {
                     HStack {
-                        Label("Backlight", systemImage: "sun.max").font(.headline)
-                        Spacer()
-                        if light.failure != nil { Button("Retry") { light.retry() }.disabled(!light.available) }
-                        Button(light.testing ? "Stop test" : "Test lights") { light.test() }
-                            .disabled(!light.available)
-                    }
-                    Picker("Backlight mode", selection: $light.effect) {
-                        ForEach(KeyboardEffect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented).disabled(!light.available)
-                    if light.effect == .solid || light.effect == .breathe {
-                        HStack(spacing: 13) {
-                            ForEach(swatches, id: \.self) { hue in
-                                Button { light.hue = hue } label: {
-                                    Circle().fill(Color(hue: hue, saturation: 0.88, brightness: 0.96))
-                                        .frame(width: 19, height: 19)
-                                        .overlay(Circle().stroke(.primary.opacity(0.2)))
-                                        .padding(3)
-                                        .overlay(Circle().stroke(Color.primary.opacity(light.hue == hue ? 0.75 : 0), lineWidth: 1.5))
-                                }.buttonStyle(.plain).accessibilityLabel("Hue \(Int(hue * 360)) degrees")
-                            }
-                        }.disabled(!light.available)
-                    }
-                    if light.effect != .device {
-                        HStack {
-                            Text("Brightness")
-                            Slider(value: $light.brightness, in: 0...1, step: 0.05).accessibilityLabel("Keyboard brightness")
-                            Text(light.brightness, format: .percent.precision(.fractionLength(0)))
-                                .monospacedDigit().frame(width: 42)
-                        }.disabled(!light.available)
-                    }
-                    Text(!enabled ? "Select a profile to control the lights." : light.status)
-                        .font(.callout).foregroundStyle(light.failure == nil ? Color.secondary : .orange)
-                    Text(light.effect == .device
-                         ? "Sample colors shown. On the keyboard, use Fn + ← / → for effects and Fn + ↓ / ↑ for brightness."
-                         : "Choose Keyboard to return control to the built-in lighting.")
+                        Text("Brightness")
+                        Slider(value: $light.brightness, in: 0...1, step: 0.05).accessibilityLabel("Keyboard brightness")
+                        Text(light.brightness, format: .percent.precision(.fractionLength(0)))
+                            .monospacedDigit().frame(width: 42, alignment: .trailing)
+                    }.disabled(!light.available)
+                } else {
+                    Text("The preview shows sample colors. Use Fn + ← / → for effects and Fn + ↓ / ↑ for brightness.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Card {
-                    HStack {
-                        Label("OLED display", systemImage: "display").font(.headline)
-                        Spacer()
-                        Button("Design image…") { showEditor.toggle() }
-                            .popover(isPresented: $showEditor) { AzothOLEDEditor() }
+                Spacer(minLength: 0)
+                Divider()
+                HStack {
+                    Text(!enabled ? "Select a profile to control lighting." : light.status)
+                        .font(.callout).foregroundStyle(light.failure == nil ? Color.secondary : .orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if light.failure != nil {
+                        Button("Retry") { light.retry() }.disabled(!light.available)
+                    } else {
+                        Button(light.testing ? "Stop test" : "Test lights") { light.test() }.disabled(!light.available)
                     }
-                    HStack(spacing: 13) {
-                        AzothOLEDArt().frame(width: 110, height: 58).clipShape(RoundedRectangle(cornerRadius: 7))
-                        Text("Preview and export a 368 × 194 PNG. This does not write to the display.")
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Divider()
-                    Text("Fn + [ / ]  ·  Screen brightness")
-                    Text("Swipe the OLED to change views. Double-tap for status icons.")
+                }.frame(minHeight: 24)
+            }
+            SettingsTile(title: "OLED display", symbol: "display") {
+                HStack(spacing: 13) {
+                    AzothOLEDArt().frame(width: 110, height: 58).clipShape(RoundedRectangle(cornerRadius: 7))
+                    Text("Preview and export a 368 × 194 PNG. This does not write to the display.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: 390)
+                }
+                Text("Swipe to change views. Double-tap for status icons.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Divider()
+                HStack {
+                    Text("Fn + [ / ]  ·  Brightness").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Design image…") { showEditor.toggle() }
+                        .popover(isPresented: $showEditor) { AzothOLEDEditor() }
+                }.frame(minHeight: 24)
             }
         }
     }

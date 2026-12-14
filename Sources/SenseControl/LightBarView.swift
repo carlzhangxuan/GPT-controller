@@ -10,20 +10,11 @@ struct LightBarOptions: View {
     @ObservedObject var lightBar: ControllerLight
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Light bar", systemImage: "light.strip.2").font(.headline)
-                Spacer()
-                Text(lightBar.status).foregroundStyle(.secondary).font(.callout)
-            }
-            ZStack {
-                let tint = lightBar.color.map(Color.init(light:)) ?? .secondary.opacity(0.16)
-                Capsule().fill(tint).frame(height: 12).blur(radius: 9).opacity(0.56)
-                Capsule().fill(tint).frame(height: 6)
-            }.frame(height: 16).accessibilityHidden(true)
+        SettingsTile(title: "Light bar", symbol: "light.strip.2") {
             Picker("Light mode", selection: $lightBar.mode) {
                 ForEach(LightMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
             }.labelsHidden().pickerStyle(.segmented)
+                .help("Rainbow cycles while idle. Dictation and confirmed Meet microphone states take priority.")
             if lightBar.mode == .system {
                 Text("Use the controller’s original light color.")
                     .foregroundStyle(.secondary)
@@ -45,20 +36,20 @@ struct LightBarOptions: View {
                         legend(.muted, "Meet muted")
                     }
                 }
-                Text(lightBar.mode == .rainbow
-                    ? "Colors cycle while idle. Voice and Meet states take priority."
-                    : "Meet colors appear only when the microphone state is verified.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 0)
             Divider()
-            HStack {
+            HStack(spacing: 8) {
+                let tint = (lightBar.color ?? lightBar.originalColor).map(Color.init(light:)) ?? .secondary.opacity(0.16)
+                Capsule().fill(tint).frame(width: 34, height: 6)
+                    .shadow(color: tint.opacity(0.5), radius: 4).accessibilityHidden(true)
+                Text(lightBar.status).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
                 Button(lightBar.testing ? "Stop test" : "Test light") { lightBar.toggleTest() }
-                    .disabled(!lightBar.canTest)
-                Spacer()
-                Text(testHint).font(.caption).foregroundStyle(.secondary)
-            }
+                    .disabled(!lightBar.canTest).help(testHint)
+            }.frame(minHeight: 24)
         }
-        .font(.callout).padding(18).frame(width: 336)
+        .font(.callout)
     }
 
     private var testHint: String {

@@ -122,7 +122,7 @@ struct MasterOverview: View {
             }
             HStack(spacing: 22) {
                 VStack {
-                    MasterMouseArtwork(highlight: highlight)
+                    MasterMousePhoto(highlight: highlight)
                     Text("Hover over a button name to locate it.").foregroundStyle(.secondary).font(.callout)
                 }
                 VStack(alignment: .leading, spacing: 10) {

@@ -198,6 +198,39 @@ struct ControllerOverview: View {
     }
 }
 
+struct ControllerSettingsPreview: View {
+    @ObservedObject var display: ControllerDisplay
+    @ObservedObject var light: ControllerLight
+    let keys: Set<PadKey>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pose: PadPose {
+        var value = display.pose(keys: keys, connected: true)
+        value.lightBar = light.color ?? light.originalColor ?? .zero
+        value.reduceMotion = reduceMotion
+        return value
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(display.model.rawValue).font(.system(size: 20, weight: .semibold, design: .rounded))
+            Circle().fill(Color.connected).frame(width: 7, height: 7)
+            Text(display.info?.transport ?? "Connected").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            if let finish = display.finish {
+                Circle().fill(finish.swatch).frame(width: 12, height: 12)
+                    .overlay(Circle().stroke(.primary.opacity(0.2)))
+                Text(finish.name).font(.callout)
+            }
+        }
+        Color.clear.overlay {
+            if display.visible {
+                PadImage(pose: pose).shadow(color: .black.opacity(0.16), radius: 6, y: 4)
+            }
+        }
+    }
+}
+
 private struct PadImage: View {
     let pose: PadPose
     var thumbnail: String? = nil
