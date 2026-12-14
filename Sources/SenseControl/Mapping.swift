@@ -6,8 +6,19 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
     case meetMic, meetHoldMic, meetCamera, meetHoldCamera, meetCheck, meetJoin
     case modelLayer, modelPicker, effortPicker
+    case musicPlayPause, musicPrevious, musicNext, musicVolumeUp, musicVolumeDown
+    case musicSeekBack, musicSeekForward, musicStop, musicQueue, musicNowPlaying
+    case musicMiniPlayer, musicVisualizer, musicSearch, musicOpen
     var isPicker: Bool { self == .modelPicker || self == .effortPicker }
     var isArrow: Bool { [.up, .down, .left, .right].contains(self) }
+    var isMusic: Bool {
+        switch self {
+        case .musicPlayPause, .musicPrevious, .musicNext, .musicVolumeUp, .musicVolumeDown,
+             .musicSeekBack, .musicSeekForward, .musicStop, .musicQueue, .musicNowPlaying,
+             .musicMiniPlayer, .musicVisualizer, .musicSearch, .musicOpen: return true
+        default: return false
+        }
+    }
     var isMeet: Bool {
         switch self {
         case .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin: return true
@@ -48,6 +59,20 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
         case .meetHoldCamera: return "Hold for camera"
         case .meetCheck: return "Check mic"
         case .meetJoin: return "Join meeting"
+        case .musicPlayPause: return "Play / Pause"
+        case .musicPrevious: return "Previous track"
+        case .musicNext: return "Next track"
+        case .musicVolumeUp: return "Volume up"
+        case .musicVolumeDown: return "Volume down"
+        case .musicSeekBack: return "Seek backward"
+        case .musicSeekForward: return "Seek forward"
+        case .musicStop: return "Stop playback"
+        case .musicQueue: return "Show queue"
+        case .musicNowPlaying: return "Show current song"
+        case .musicMiniPlayer: return "Toggle MiniPlayer"
+        case .musicVisualizer: return "Toggle visualizer"
+        case .musicSearch: return "Search Music"
+        case .musicOpen: return "Open Music"
         }
     }
 }
@@ -69,6 +94,8 @@ struct Preferences: Equatable, Codable {
     var meetBindings: [String: PadAction]?
     var importedVoice: VoiceInputMapping?
     var voiceBindings: [String: PadAction]?
+    var importedMusic: MusicMapping?
+    var musicBindings: [String: PadAction]?
     private var selectedVoiceLanguage: VoiceLanguage?
     var voiceLanguage: VoiceLanguage {
         get { selectedVoiceLanguage ?? .chinese }
@@ -108,6 +135,7 @@ struct Preferences: Equatable, Codable {
     var desktopBindings: [String: PadAction]?
     var meetDesktopBindings: [String: PadAction]?
     var generalDesktopBindings: [String: PadAction]?
+    var musicDesktopBindings: [String: PadAction]?
     subscript(_ key: PadKey) -> PadAction {
         get {
             let action: PadAction
@@ -117,6 +145,8 @@ struct Preferences: Equatable, Codable {
                 action = meetBindings?[key.rawValue] ?? meetProfile.buttons[key.rawValue] ?? .none
             case .voiceInput:
                 action = voiceBindings?[key.rawValue] ?? voiceProfile.buttons[key.rawValue] ?? .none
+            case .appleMusic:
+                action = musicBindings?[key.rawValue] ?? musicProfile.buttons[key.rawValue] ?? .none
             }
             return application.accepts(action) ? action : .none
         }
@@ -130,6 +160,9 @@ struct Preferences: Equatable, Codable {
             case .voiceInput:
                 if voiceBindings == nil { voiceBindings = [:] }
                 voiceBindings?[key.rawValue] = newValue
+            case .appleMusic:
+                if musicBindings == nil { musicBindings = [:] }
+                musicBindings?[key.rawValue] = newValue
             }
         }
     }

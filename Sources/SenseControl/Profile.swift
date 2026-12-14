@@ -154,9 +154,10 @@ struct MappingProfile: Codable, Equatable {
 
 extension PadAction {
     var usesShortcut: Bool {
+        // Only ChatGPT actions belong to the configurable shortcut table.
+        guard ApplicationProfile.chatGPT.accepts(self) else { return false }
         switch self {
-        case .open, .click, .pointer, .none, .steer, .modelLayer, .meetMic, .meetHoldMic,
-            .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin:
+        case .open, .click, .pointer, .none, .steer, .modelLayer:
             return false
         default: return true
         }

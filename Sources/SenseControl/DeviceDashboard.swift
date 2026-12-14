@@ -1,5 +1,16 @@
 import SwiftUI
 
+extension ApplicationProfile {
+    var inputKinds: [InputKind] {
+        self == .appleMusic ? [.controller, .keyboard, .mouse] : InputKind.allCases
+    }
+
+    func availableInputs(in snapshot: InputSnapshot, controller: Bool, microphone: Bool) -> [InputKind] {
+        let connected = snapshot.available(controller: controller, microphone: microphone)
+        return inputKinds.filter(connected.contains)
+    }
+}
+
 /// The device rail stays in place when a user moves between overview and mapping.
 /// Device presence is separate from stored bindings, which survive unplugging.
 struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
@@ -14,8 +25,9 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
 
     @State private var cameraID = ""
     private var snapshot: InputSnapshot { devices.current }
+    private var profile: ApplicationProfile { service.prefs.application }
     private var available: [InputKind] {
-        snapshot.available(controller: service.controller != nil, microphone: microphone.input != nil)
+        profile.availableInputs(in: snapshot, controller: service.controller != nil, microphone: microphone.input != nil)
     }
     private var focus: InputKind? { InputKind.selection(selected, in: available) }
     private var camera: CameraChoice? {
@@ -32,7 +44,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                 HStack {
                     Text("INPUT DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
                     Spacer()
-                    Text("\(available.count) of 5").font(.callout).monospacedDigit()
+                    Text("\(available.count) of \(profile.inputKinds.count)").font(.callout).monospacedDigit()
                     Button { service.refreshInputs(force: true) } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -40,7 +52,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                     .accessibilityLabel("Refresh devices").help("Check connected devices")
                 }.foregroundStyle(.secondary)
                 VStack(spacing: 6) {
-                    ForEach(InputKind.allCases) { kind in deviceButton(kind) }
+                    ForEach(profile.inputKinds) { kind in deviceButton(kind) }
                 }
                 Spacer(minLength: 0)
                 Divider()

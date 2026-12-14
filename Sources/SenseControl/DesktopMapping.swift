@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import ControllerCore
 
 // Desktop bindings are local to this Mac. Imported controller profiles may change
@@ -74,17 +75,32 @@ extension ApplicationProfile {
         case .chatGPT: return DesktopTrigger.actions
         case .googleMeet: return [.none, .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin]
         case .voiceInput: return [.none, .talk, .send, .up, .down, .left, .right]
+        case .appleMusic: return actions.filter { $0 != .musicOpen }
         }
     }
 }
 
 extension Preferences {
+    private static let musicDesktopDefaults: [String: PadAction] = [
+        DesktopTrigger.key(UInt16(kVK_Space)).id: .musicPlayPause,
+        DesktopTrigger.key(UInt16(kVK_LeftArrow)).id: .musicPrevious,
+        DesktopTrigger.key(UInt16(kVK_RightArrow)).id: .musicNext,
+        DesktopTrigger.key(UInt16(kVK_UpArrow)).id: .musicVolumeUp,
+        DesktopTrigger.key(UInt16(kVK_DownArrow)).id: .musicVolumeDown,
+        DesktopTrigger.mouse(2).id: .musicPlayPause,
+        DesktopTrigger.mouse(3).id: .musicPrevious,
+        DesktopTrigger.mouse(4).id: .musicNext,
+    ]
+
     var activeDesktopBindings: [String: PadAction]? {
         get {
             switch application {
             case .chatGPT: return desktopBindings
             case .googleMeet: return meetDesktopBindings
             case .voiceInput: return generalDesktopBindings
+            case .appleMusic:
+                let map = musicDesktopBindings ?? Self.musicDesktopDefaults
+                return map.isEmpty ? nil : map
             }
         }
         set {
@@ -93,6 +109,10 @@ extension Preferences {
             case .chatGPT: desktopBindings = value
             case .googleMeet: meetDesktopBindings = value
             case .voiceInput: generalDesktopBindings = value
+            case .appleMusic:
+                // Missing means built-in. Persist an empty map when the last
+                // binding is cleared so relaunch never reclaims that input.
+                musicDesktopBindings = newValue == Self.musicDesktopDefaults ? nil : newValue
             }
         }
     }
@@ -118,7 +138,12 @@ extension Preferences {
     }
 
     mutating func restoreDesktop(mouse: Bool) {
-        activeDesktopBindings = activeDesktopBindings?.filter { !$0.key.hasPrefix(mouse ? "mouse." : "key.") }
+        let prefix = mouse ? "mouse." : "key."
+        var map = activeDesktopBindings?.filter { !$0.key.hasPrefix(prefix) } ?? [:]
+        if application == .appleMusic {
+            for (id, action) in Self.musicDesktopDefaults where id.hasPrefix(prefix) { map[id] = action }
+        }
+        activeDesktopBindings = map
     }
 }
 
@@ -143,6 +168,8 @@ struct DesktopTarget: Equatable {
             return Self(profile: .googleMeet, pid: pid, room: current.identity)
         case .voiceInput:
             guard editable else { return nil }
+        case .appleMusic:
+            guard bundle == AppleMusic.bundle, !editable else { return nil }
         }
         return Self(profile: prefs.application, pid: pid, room: nil)
     }

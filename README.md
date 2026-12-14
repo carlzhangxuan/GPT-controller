@@ -5,6 +5,7 @@ Manage your DualSense, keyboard, mouse, microphone and camera in one macOS panel
 - **ChatGPT** — Hold **R2** to dictate, release to review, then tap **×** to send.
 - **Google Meet in Chrome** — When muted, hold **R2** to talk. Release to mute again.
 - **General Input** — Hold **R2** to dictate into the focused app in Chinese, English or Japanese. **×** presses Return.
+- **[Apple Music](GUIDE.md#apple-music)** — Press **Options** to open Music, **×** to play or pause and **L1/R1** to change tracks.
 
 Choose **Profile → Off** to release buttons and lights while keeping your mappings.
 

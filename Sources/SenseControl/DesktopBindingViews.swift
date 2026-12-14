@@ -56,15 +56,22 @@ struct KeyboardOverview: View {
             }
             let key = Shortcut(stroke)
             return ("Focused field", key.title, key.text)
+        case .appleMusic:
+            let key = action.musicShortcut
+            let triggers = DesktopTrigger.keyCodes.map(DesktopTrigger.key)
+                .filter { service.prefs.desktopAction($0) == action }.map(\.title)
+            let assigned = triggers.isEmpty ? "—" : triggers.joined(separator: " · ")
+            return (assigned, key?.title ?? "—", key?.text ?? "")
         }
     }
 
     private var matches: [PadAction] {
         let actions = profile == .chatGPT ? PadAction.allCases.filter(\.usesShortcut) :
             profile.desktopActions.filter { $0 != .none }
+        guard !query.isEmpty else { return actions }
         return actions.filter { action in
             let result = output(action)
-            return query.isEmpty || [profile.actionTitle(action), result.source, result.search, result.title,
+            return [profile.actionTitle(action), result.source, result.search, result.title,
                 action == .talk ? "voice" : ""].contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
@@ -74,6 +81,7 @@ struct KeyboardOverview: View {
         case .chatGPT: return "These shortcuts are sent to ChatGPT. Use Map keys to add your own keyboard controls."
         case .googleMeet: return "Meet uses these controls in Chrome. Use Map keys to add shortcuts for the linked tab."
         case .voiceInput: return "These actions work in the focused text field or terminal. Use Map keys to add shortcuts."
+        case .appleMusic: return "Use your mapped keys or the native shortcuts on the right while Music is in front."
         }
     }
 
@@ -100,6 +108,7 @@ struct KeyboardOverview: View {
                             Text(action == .talk ? "Dictation" : profile.actionTitle(action))
                             Spacer()
                             Text(result.source).font(.callout).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.tail).help(result.source)
                             if profile == .chatGPT {
                                 Button(result.title) { service.editing = action }
                                     .frame(width: 126, alignment: .trailing)
@@ -140,6 +149,8 @@ struct DesktopBindingsView: View {
             return "All \(devices) use these mappings only when Chrome is active and the linked Meet tab is selected."
         case .voiceInput:
             return "These mappings work in focused text fields and terminals on all \(devices). Check commands before pressing Return."
+        case .appleMusic:
+            return "These mappings apply to all \(devices) while Music is in front. Text fields keep their usual controls."
         }
     }
     private var logiOptions: URL? {
@@ -151,13 +162,18 @@ struct DesktopBindingsView: View {
             let direct = mice.filter { MasterSlot($0) != nil }.count == 1
             return (DesktopTrigger.mouseButtons + (direct ? DesktopTrigger.boltButtons : [])).map(DesktopTrigger.mouse)
         }
-        return DesktopTrigger.keyCodes.map(DesktopTrigger.key).filter { trigger in
+        let keys = DesktopTrigger.keyCodes.map(DesktopTrigger.key).filter { trigger in
             let action = service.prefs.desktopAction(trigger)
             if assignedOnly && action == .none { return false }
             return query.isEmpty || [trigger.title, profile.actionTitle(action), action.name,
-                action == .talk ? "voice" : "", action == .none ? "system default" : ""]
+                action == .talk ? "voice" : "", action == .none ? "system default" : "",
+                action.musicShortcut?.title ?? "", action.musicShortcut?.text ?? ""]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
+        guard profile == .appleMusic, !assignedOnly else { return keys }
+        // Bring Music's preset shortcuts into view without hiding unassigned keys.
+        return keys.filter { service.prefs.desktopAction($0) != .none }
+            + keys.filter { service.prefs.desktopAction($0) == .none }
     }
 
     var body: some View {
@@ -223,6 +239,7 @@ struct DesktopBindingsView: View {
     }
 
     private func gesture(_ action: PadAction) -> String {
+        if let key = action.musicShortcut { return key.title }
         if action == .meetJoin { return "Hold 1 s" }
         if action == .talk || action.temporary { return "Hold & release" }
         return "Press"

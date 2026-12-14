@@ -134,7 +134,7 @@ struct ChatKeymap {
     }
     func matches(_ query: String, key: PadKey, prefs: Preferences) -> Bool {
         let action = prefs[key]
-        let shortcut = shortcut(action == .modelLayer ? .effortPicker : action, prefs)
+        let shortcut = action.musicShortcut ?? shortcut(action == .modelLayer ? .effortPicker : action, prefs)
         let aliases: [PadAction: String] = prefs.application == .voiceInput ? [
             .talk: "Apple voice input speech recognition mic microphone talk dictate dictation",
             .send: "submit enter return ↩",
@@ -155,6 +155,15 @@ struct ChatKeymap {
             .meetHoldCamera: "camera cam video temporary push preview in call",
             .meetCheck: "test microphone level sound audio settings preview in call",
             .meetJoin: "join now ask to join enter hold",
+            .musicPlayPause: "play pause resume space",
+            .musicPrevious: "previous song back left", .musicNext: "next song skip right",
+            .musicSeekBack: "rewind seek back option command left",
+            .musicSeekForward: "fast forward skip ahead option command right",
+            .musicVolumeUp: "louder increase volume command up",
+            .musicVolumeDown: "quieter decrease volume command down",
+            .musicQueue: "up next queue", .musicNowPlaying: "now playing current track",
+            .musicMiniPlayer: "mini player", .musicOpen: "open launch Apple Music",
+            .musicStop: "stop command period",
         ]
         func normalize(_ value: String) -> String {
             value.lowercased().replacingOccurrences(of: "command", with: "cmd").replacingOccurrences(
@@ -197,6 +206,7 @@ extension Preferences {
         switch application {
         case .googleMeet: meetBindings = nil
         case .voiceInput: voiceBindings = nil
+        case .appleMusic: musicBindings = nil
         case .chatGPT:
             bindings = [:]
             steerActivationOverride = nil

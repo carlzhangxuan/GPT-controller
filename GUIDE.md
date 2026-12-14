@@ -1,6 +1,6 @@
 # Sense control guide
 
-[Devices](#input-devices) · [ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [General Input](#general-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
+[Devices](#input-devices) · [ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [General Input](#general-input) · [Apple Music](#apple-music) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
 
 ## Updates and launch at login
 
@@ -12,17 +12,17 @@ People using 1.10.0 or earlier need to [download the update-enabled version](htt
 
 ## Select a profile
 
-New installations start with **General Input**, the system-wide profile. Upgrades keep your last selection, language and custom mappings. Release held buttons, then choose **ChatGPT**, **Google Meet** or **General Input** from **Profile** at the top right. The same choices appear in the menu bar even when the panel is closed.
+New installations start with **General Input**, the system-wide profile. Upgrades keep your last selection, language and custom mappings. Release held buttons, then choose **ChatGPT**, **Google Meet**, **General Input** or **Apple Music** from **Profile** at the top right. The same choices appear in the menu bar even when the panel is closed.
 
 Choose **Off** to stop shortcuts, temporary button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
 In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
-Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT and Google Meet use their own bindings, even if you have customized General Input.
+Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT, Google Meet and Apple Music use their own bindings, even if you have customized General Input.
 
 ## Input devices
 
-Every profile has the same five devices in **Overview**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+In **Overview**, Apple Music shows the controller, keyboard and mouse. Other profiles also show the microphone and camera. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
 
 - **Controller** keeps your DualSense controls, light bar and button mappings.
 - **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
@@ -30,11 +30,12 @@ Every profile has the same five devices in **Overview**. Select a connected devi
 - **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
 - **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
 
-Keyboard and mouse bindings start at **System default**. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
+Keyboard and mouse bindings start at **System default** except in Apple Music. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
 
 - **General Input** works in focused, editable text fields and terminals. Password fields are excluded.
 - **ChatGPT** uses the enabled ChatGPT app in front.
 - **Google Meet** requires the linked meeting tab in the foreground in Chrome. To change meetings, open **Meet controls** and choose **Use tab**. Hold a mapped Join button for one second in preview.
+- **Apple Music** uses playback shortcuts while Music is in front and you are outside text fields.
 
 A warning means a shortcut is reserved or unavailable. **Restore defaults** resets only the selected device category in the current profile. Importing or exporting controller JSON leaves these local assignments alone.
 
@@ -69,6 +70,21 @@ Click the light status beside the controller color in Overview or open **Global 
 - **System** restores the previous light color. Choosing **Off** or quitting also releases the light.
 
 Meet colors require a recognized microphone control in the selected meeting with Chrome or Sense control in front. When the control is missing or ambiguous, the light returns to idle. Check Meet itself for the current mute state. Light checks read control labels without starting captions or recording. Availability depends on [light support in Game Controller](https://developer.apple.com/documentation/gamecontroller/gccontroller/light).
+
+## Apple Music
+
+Select **Apple Music** and press **Options** on the controller or click **Open Music** to bring the Mac Music app forward. Opening Music does not send a play command. Playback controls use [Apple’s Music shortcuts](https://support.apple.com/guide/music/keyboard-shortcuts-mus1019/mac). Leave the search field or finish editing before using them.
+
+| Action | DualSense | Keyboard | Mouse |
+| --- | --- | --- | --- |
+| Play or pause | × | ⌃⌥Space | Middle click |
+| Previous / next track | L1 / R1 or ← / → | ⌃⌥← / ⌃⌥→ | Back / Forward |
+| Music volume up / down | ↑ / ↓ | ⌃⌥↑ / ⌃⌥↓ | — |
+| Seek backward / forward | L2 / R2 | — | — |
+| Stop / show current song | ○ / △ | — | — |
+| Queue / MiniPlayer / search | □ / Touchpad / Create | — | — |
+
+Use **Mapping** to change assignments for each device. Select **System default** to release a keyboard shortcut or mouse button. **Restore defaults** brings back the Music assignments for the selected device.
 
 ## General Input
 

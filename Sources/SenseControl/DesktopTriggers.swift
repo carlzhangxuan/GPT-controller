@@ -203,7 +203,7 @@ private final class MouseButtonTap {
     }
 }
 
-// General Input only registers bindings while an editable field is focused.
+// General Input needs an editable field. Music releases its bindings during text entry.
 // Observe the focused element, never text or key events. The periodic device
 // check also handles editors that do not support AX notifications.
 final class DesktopFocusObserver {

@@ -1,7 +1,7 @@
-// Off pauses the last profile without creating a fourth mapping or changing
+// Off pauses the last profile without creating an extra mapping or changing
 // the saved application identifiers in existing installations.
 enum ControlSelection: String, CaseIterable, Identifiable {
-    case off, chatGPT, googleMeet, voiceInput
+    case off, chatGPT, googleMeet, voiceInput, appleMusic
 
     var id: String { rawValue }
     var application: ApplicationProfile? { ApplicationProfile(rawValue: rawValue) }
@@ -12,6 +12,7 @@ enum ControlSelection: String, CaseIterable, Identifiable {
         case .chatGPT: self = .chatGPT
         case .googleMeet: self = .googleMeet
         case .voiceInput: self = .voiceInput
+        case .appleMusic: self = .appleMusic
         }
     }
 }
