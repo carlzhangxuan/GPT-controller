@@ -9,6 +9,7 @@ final class Service: ObservableObject {
         didSet {
             guard prefs != oldValue else { return }
             savePreferences(prefs)
+            if prefs.globalShortcuts != oldValue.globalShortcuts { reserveShortcuts() }
             if prefs.application != oldValue.application || prefs.activeDesktopBindings != oldValue.activeDesktopBindings {
                 unavailableTriggers = []
                 desktopBindingsChanged = true
@@ -103,6 +104,12 @@ final class Service: ObservableObject {
         }
     }
     var updateIcon: () -> Void = {}
+    var showOverview: () -> Void = {}
+    var updateWheel: (ProfileWheelInput) -> Void = { _ in }
+    private var wheel = ProfileWheelInput()
+    var canSelectProfile: Bool {
+        editing == nil && NSApp?.modalWindow == nil && panel?.attachedSheet == nil
+    }
     private let hub = ControllerHub()
     private let pointer = Pointer()
     private var gate = VoiceGate()
@@ -153,6 +160,11 @@ final class Service: ObservableObject {
     private lazy var hud = Feedback()
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
+    private func reserveShortcuts() {
+        let shortcuts = prefs.globalShortcuts
+        hub.reserveButtons(sessionActive ? Set([shortcuts.wheel, shortcuts.openPanel].compactMap { $0 }) : [])
+    }
+
     func start() {
         sessionActive = true
         lightBar.modeChanged = { [weak self] in self?.updateLight() }
@@ -199,6 +211,7 @@ final class Service: ObservableObject {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
                     self?.sessionActive = false
+                    self?.reserveShortcuts()
                     self?.keyboardLight.stop()
                     self?.configureDesktop()
                     self?.updateLight()
@@ -209,6 +222,7 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
                 self?.sessionActive = true
+                self?.reserveShortcuts()
                 self?.refreshInputs(force: true)
                 self?.updateLight()
                 self?.refreshMeet()
@@ -222,6 +236,7 @@ final class Service: ObservableObject {
             guard let self else { return }
             self.resetInput()
             self.controller = name
+            self.reserveShortcuts()
             self.lightMicrophone = nil
             self.updateLight()
             self.display.connect(name)
@@ -229,19 +244,13 @@ final class Service: ObservableObject {
             self.status = name == nil ? "Controller disconnected. Waiting to reconnect." : ""
             self.updateIcon()
         }
-        hub.onButton = { [weak self] key, value in self?.button(key, value) }
+        hub.onButton = { [weak self] key, value in
+            guard let self, self.sessionActive else { return }
+            self.button(key, value)
+        }
         hub.onStick = { [weak self] isLeft, stick in
-            guard let self else { return }
-            if isLeft {
-                self.pointer.left = stick
-                if self.prefs.enabled, self.editing == nil, self.phase == .idle,
-                    self.prefs.application == .chatGPT {
-                    self.models?.moveStick(stick)
-                }
-            } else {
-                self.pointer.right = stick
-            }
-            self.display.stick(isLeft, stick)
+            guard let self, self.sessionActive else { return }
+            self.stick(isLeft, stick)
         }
         hub.start()
         // The panel may be closed or showing Settings while a desktop
@@ -437,6 +446,9 @@ final class Service: ObservableObject {
         // can produce its next down edge. Never replay it in a different app.
         if !keepHeld { pressed = PressTracker<PadAction>() }
         keys = Set(pressed.held.keys)
+        let wasVisible = wheel.visible
+        wheel.reset(held: keys)
+        if wasVisible { updateWheel(wheel) }
         lastKey = nil
         pointerKey = nil
         pointer.stop()
@@ -460,19 +472,66 @@ final class Service: ObservableObject {
         refreshTimer = nil
         keyboardLight.stop()
         sessionActive = false
+        reserveShortcuts()
         configureDesktop()
         updateLight()
         suspendPanel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
+    func stick(_ isLeft: Bool, _ stick: Stick) {
+        display.stick(isLeft, stick)
+        if wheel.trigger != nil {
+            if isLeft, wheel.leftStick(stick) == .redraw { updateWheel(wheel) }
+            return
+        }
+        if isLeft {
+            pointer.left = stick
+            if prefs.enabled, editing == nil, phase == .idle, prefs.application == .chatGPT {
+                models?.moveStick(stick)
+            }
+        } else {
+            pointer.right = stick
+        }
+    }
+
     func button(_ key: PadKey, _ value: Float) {
         display.trigger(key, value)
-        guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
+        guard let (action, down) = pressed.change(key, value: value,
+            binding: wheel.trigger == nil && prefs.enabled ? prefs.activeAction(for: key) : .none)
+        else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
-        guard prefs.enabled else { return }
-        route(.pad(key), action: action, down: down)
+
+        // These two shortcuts belong to the resident app and also work in Off.
+        switch wheel.button(key, down: down, shortcuts: prefs.globalShortcuts, canSwitch: canSelectProfile) {
+        case .passThrough:
+            if prefs.enabled { route(.pad(key), action: action, down: down) }
+        case .consumed: break
+        case .arm(let id):
+            pointer.stop()
+            pointerKey = nil
+            pointer.left = Stick()
+            pointer.right = Stick()
+            endModels()
+            summon?.cancel()
+            cancelAction()
+            DispatchQueue.main.asyncAfter(deadline: .now() + ProfileWheelInput.holdDuration) { [weak self] in
+                guard let self, self.canSelectProfile, self.wheel.reveal(id) else { return }
+                self.updateWheel(self.wheel)
+            }
+        case .redraw:
+            updateWheel(wheel)
+        case .dismiss(let selection):
+            updateWheel(wheel)
+            if let selection, selection != prefs.controlSelection {
+                prefs.controlSelection = selection
+            }
+        case .openOverview:
+            updateWheel(wheel)
+            if canSelectProfile { tab = 0 }
+            showOverview()
+        }
     }
 
     private func route(_ key: ChatInput, action: PadAction, down: Bool) {

@@ -105,7 +105,30 @@ struct PanelView: View {
         if foregroundPID == ProcessInfo.processInfo.processIdentifier { return "Controller · Sense control" }
         return "Controls · Focus Chrome or Sense control"
     }
-    private var talkKey: PadKey? { PadKey.allCases.first { prefs[$0] == .talk } }
+    private var talkKey: PadKey? { PadKey.allCases.first { prefs.activeAction(for: $0) == .talk } }
+
+    private var globalHint: String {
+        let shortcuts = prefs.globalShortcuts
+        return [
+            shortcuts.wheel.map { "Hold \($0.name) for profiles" },
+            shortcuts.openPanel.map { "Press \($0.name) for Overview" }
+        ].compactMap { $0 }.joined(separator: "  ·  ")
+    }
+
+    private var offHint: String {
+        if globalHint.isEmpty {
+            return "Your devices use their usual controls. Your mappings and light preferences are saved."
+        }
+        return "App mappings and lights are paused. Global shortcuts still work.\n" + globalHint
+    }
+
+    private func actionTitle(for key: PadKey) -> String {
+        if let wheel = prefs.globalShortcuts.wheel, service.keys.contains(wheel) {
+            return "Profile wheel"
+        }
+        return prefs.globalShortcuts.title(for: key) ?? prefs.application.actionTitle(prefs.activeAction(for: key))
+    }
+
     private var voiceShortcut: String {
         if prefs.dictationMode(for: prefs.openApp) == .buttons
             && prefs.shortcutOverrides?[PadAction.talk.rawValue] == nil
@@ -175,7 +198,7 @@ struct PanelView: View {
                     ContentUnavailableView {
                         Label("Sense Control is off", systemImage: "power")
                     } description: {
-                        Text("Your devices use their usual controls. Your mappings and light preferences are saved.")
+                        Text(offHint)
                     } actions: {
                         Button("Resume " + prefs.application.name) { service.prefs.enabled = true }
                             .buttonStyle(.borderedProminent)
@@ -264,7 +287,7 @@ struct PanelView: View {
                 HStack(spacing: 8) {
                     if let key = service.lastKey {
                         KeyCap(title: key.name, active: service.keys.contains(key))
-                        Text(prefs.application.actionTitle(prefs[key])).fontWeight(.medium)
+                        Text(actionTitle(for: key)).fontWeight(.medium)
                         Spacer()
                         Text(service.keys.contains(key) ? "Pressed" : "Released").foregroundStyle(.secondary)
                     } else {
@@ -298,8 +321,8 @@ struct PanelView: View {
                         Spacer()
                         hint(.send, "Return")
                         Spacer()
-                        if prefs[.up] == .up && prefs[.down] == .down
-                            && prefs[.left] == .left && prefs[.right] == .right {
+                        if prefs.activeAction(for: .up) == .up && prefs.activeAction(for: .down) == .down
+                            && prefs.activeAction(for: .left) == .left && prefs.activeAction(for: .right) == .right {
                             KeyCap(title: "D-pad")
                             Text("Arrows").font(.callout)
                         }
@@ -315,8 +338,14 @@ struct PanelView: View {
                         hint(.cancel, "Cancel")
                     }
                 }
-                Text(controllerHint)
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(controllerHint).foregroundStyle(.secondary)
+                    if !globalHint.isEmpty {
+                        Button { openSettings(.general) } label: {
+                            Label(globalHint, systemImage: "globe")
+                        }.buttonStyle(.link).help("Change controller shortcuts in Global Settings → General")
+                    }
+                }.font(.callout).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: panelSize.width * 0.39)
             VStack(spacing: 12) {
                 Card {
@@ -340,7 +369,9 @@ struct PanelView: View {
                                     set: { if let key = $0 { service.prefs.moveDictation(to: key) } })
                             ) {
                                 if talkKey == nil { Text("Unassigned").tag(PadKey?.none) }
-                                ForEach(PadKey.allCases) { key in Text(key.name).tag(Optional(key)) }
+                                ForEach(PadKey.allCases.filter { prefs.globalShortcuts.title(for: $0) == nil }) { key in
+                                    Text(key.name).tag(Optional(key))
+                                }
                             }.labelsHidden().frame(width: 128)
                         }
                         HStack {
@@ -428,7 +459,7 @@ struct PanelView: View {
     }
 
     @ViewBuilder private var musicMappingSummary: some View {
-        let assigned = PadKey.allCases.filter { prefs[$0] != .none }
+        let assigned = PadKey.allCases.filter { prefs.activeAction(for: $0) != .none }
         if assigned.isEmpty {
             Text("Choose Edit to assign playback controls.").font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -436,7 +467,7 @@ struct PanelView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(assigned) { key in
-                        let action = prefs[key]
+                        let action = prefs.activeAction(for: key)
                         HStack(spacing: 6) {
                             KeyCap(title: key.name, active: service.keys.contains(key))
                                 .frame(width: 68, alignment: .leading)
@@ -507,15 +538,23 @@ struct PanelView: View {
                         bindingList(Array(matchedKeys.dropFirst(9)), showSteer: true)
                     } else {
                         Card {
-                            if prefs.application == .chatGPT && matchedKeys.contains(where: { prefs[$0] == .send || prefs[$0] == .steer }) {
+                            if prefs.application == .chatGPT && matchedKeys.contains(where: {
+                                [.send, .steer].contains(prefs.activeAction(for: $0))
+                            }) {
                                 steerSetting
                                 Text(steerHint).font(.callout).foregroundStyle(.secondary)
                                 Divider()
                             }
-                            Text("Edit a mapping").font(.headline)
-                            Text(mappingInstructions)
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(
-                                horizontal: false, vertical: true)
+                            if matchedKeys.allSatisfy({ prefs.globalShortcuts.title(for: $0) != nil }) {
+                                Label("Global shortcuts", systemImage: "globe").font(.headline)
+                                Text("These buttons work across all profiles. Select Global to change them in General.")
+                                    .font(.callout).foregroundStyle(.secondary)
+                            } else {
+                                Text("Edit a mapping").font(.headline)
+                                Text(mappingInstructions)
+                                    .font(.callout).foregroundStyle(.secondary).fixedSize(
+                                        horizontal: false, vertical: true)
+                            }
                             Button("Show all buttons") { query = "" }
                         }
                     }
@@ -528,9 +567,9 @@ struct PanelView: View {
     }
     private var mappingInstructions: String {
         switch prefs.application {
-        case .appleMusic: return "Choose a Music action for any button. Its native shortcut appears on the right."
-        case .voiceInput: return "Assign dictation, Return or an arrow key to any button."
-        case .googleMeet: return "Choose an action for any button. Select the meeting tab in Chrome."
+        case .appleMusic: return "Choose a Music action from the menu. Its native shortcut appears on the right."
+        case .voiceInput: return "Choose dictation, Return or an arrow key from the menu."
+        case .googleMeet: return "Choose an action from the menu. Select the meeting tab in Chrome."
         case .chatGPT:
             return "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
         }
@@ -538,7 +577,7 @@ struct PanelView: View {
 
     private var mappingHint: String {
         switch prefs.application {
-        case .appleMusic: return "Open Music works from any app. Other controls apply only when Music is in front."
+        case .appleMusic: return "Open Music works from any app. Playback controls apply only when Music is in front."
         case .voiceInput: return "Return and the arrow keys work just like the keyboard in the focused app."
         case .googleMeet:
             return "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
@@ -550,59 +589,24 @@ struct PanelView: View {
         Card {
             VStack(spacing: 8) {
                 ForEach(keys) { key in
-                    let action = prefs[key]
                     HStack(spacing: 6) {
-                        KeyCap(title: key.name, active: service.keys.contains(key)).frame(
-                            width: 72, alignment: .leading)
-                        Picker(
-                            key.name,
-                            selection: Binding(
-                                get: { service.prefs[key] },
-                                set: {
-                                    service.prefs[key] = $0
-                                    service.status = ""
-                                })
-                        ) {
-                            ForEach(prefs.application.actions) { item in
-                                Text(
-                                    item == .send && prefs.application == .chatGPT && prefs.holdSendMilliseconds > 0
-                                        ? "Send / Steer" : prefs.application.actionTitle(item)
-                                )
-                                .tag(item)
-                            }
-                        }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
-                        Spacer(minLength: 0)
-                        if isMusic {
-                            Text(action.musicShortcut?.title ?? (action == .musicOpen ? "App" : "—"))
-                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        } else if isVoice {
-                            Text(action == .talk ? "Apple Speech" : VoiceDestination.stroke(action).map { Shortcut($0).title } ?? "—")
-                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        } else if action == .modelLayer {
-                            Button(service.keymap.shortcut(.effortPicker, prefs)?.title ?? "Set key") {
-                                service.editing = .effortPicker
-                            }.buttonStyle(.link).help("Edit the effort panel shortcut")
-                        } else if action.usesShortcut {
-                            let name =
-                                action == .talk
-                                ? voiceShortcut : (service.keymap.shortcut(action, prefs)?.title ?? "Set key")
-                            Button {
-                                service.editing = action
-                            } label: {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                    .minimumScaleFactor(0.70)
-                            }.buttonStyle(.link).help("Edit shortcut for " + action.name).frame(
-                                maxWidth: 88, alignment: .trailing)
-                        } else if action == .steer {
-                            Picker("Steer method", selection: $service.prefs.steerActivation) {
-                                Text("Click").tag(SteerActivation.click)
-                                Text("AX press").tag(SteerActivation.press)
-                            }.labelsHidden().frame(width: 88)
-                                .help(
-                                    "Click moves the pointer to the verified Steer button. AX press uses the Accessibility action."
-                                )
+                        KeyCap(title: key.name, active: service.keys.contains(key))
+                            .frame(width: 72, alignment: .leading)
+                        if let title = prefs.globalShortcuts.title(for: key) {
+                            let wheel = prefs.globalShortcuts.wheel == key
+                            Label(wheel ? "Hold · " + title : title, systemImage: wheel ? "circle.grid.cross" : "macwindow")
+                                .font(.callout.weight(.medium)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Button { openSettings(.general) } label: {
+                                Label("Global", systemImage: "globe")
+                                    .font(.caption.weight(.medium))
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(Color.accentColor.opacity(0.10), in: Capsule())
+                            }.buttonStyle(.link)
+                                .accessibilityLabel("Change " + title + " in Global Settings")
+                                .help("Reserved for all profiles. Change it in Global Settings → General.")
                         } else {
-                            Text(detail(action)).font(.caption).foregroundStyle(.secondary)
+                            editableBinding(key)
                         }
                     }.frame(height: 26)
                 }
@@ -614,6 +618,62 @@ struct PanelView: View {
             }
         }
     }
+
+    @ViewBuilder private func editableBinding(_ key: PadKey) -> some View {
+        let action = prefs.activeAction(for: key)
+        Picker(
+            key.name,
+            selection: Binding(
+                get: { service.prefs[key] },
+                set: {
+                    guard service.prefs.globalShortcuts.title(for: key) == nil else { return }
+                    service.prefs[key] = $0
+                    service.status = ""
+                })
+        ) {
+            ForEach(prefs.application.actions) { item in
+                Text(
+                    item == .send && prefs.application == .chatGPT && prefs.holdSendMilliseconds > 0
+                        ? "Send / Steer" : prefs.application.actionTitle(item)
+                )
+                .tag(item)
+            }
+        }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
+        Spacer(minLength: 0)
+        if isMusic {
+            Text(action.musicShortcut?.title ?? (action == .musicOpen ? "App" : "—"))
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        } else if isVoice {
+            Text(action == .talk ? "Apple Speech" : VoiceDestination.stroke(action).map { Shortcut($0).title } ?? "—")
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        } else if action == .modelLayer {
+            Button(service.keymap.shortcut(.effortPicker, prefs)?.title ?? "Set key") {
+                service.editing = .effortPicker
+            }.buttonStyle(.link).help("Edit the effort panel shortcut")
+        } else if action.usesShortcut {
+            let name =
+                action == .talk
+                ? voiceShortcut : (service.keymap.shortcut(action, prefs)?.title ?? "Set key")
+            Button {
+                service.editing = action
+            } label: {
+                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    .minimumScaleFactor(0.70)
+            }.buttonStyle(.link).help("Edit shortcut for " + action.name).frame(
+                maxWidth: 88, alignment: .trailing)
+        } else if action == .steer {
+            Picker("Steer method", selection: $service.prefs.steerActivation) {
+                Text("Click").tag(SteerActivation.click)
+                Text("AX press").tag(SteerActivation.press)
+            }.labelsHidden().frame(width: 88)
+                .help(
+                    "Click moves the pointer to the verified Steer button. AX press uses the Accessibility action."
+                )
+        } else {
+            Text(detail(action)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private func detail(_ action: PadAction) -> String {
         switch action {
         case .pointer: return "Sticks"
@@ -638,7 +698,8 @@ struct PanelView: View {
     }
     private var modelHint: String? {
         guard let key = prefs.key(.modelLayer) else { return nil }
-        return "\(key) · Left stick / ←→ Effort · ↑ Models · × Confirm"
+        let confirm = prefs.globalShortcuts.title(for: .cross) == nil ? " · × Confirm" : ""
+        return "\(key) · Left stick / ←→ Effort · ↑ Models" + confirm
     }
 
     @ViewBuilder private var meetTabControls: some View {

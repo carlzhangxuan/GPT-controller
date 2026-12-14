@@ -24,9 +24,9 @@ final class MeetMediaTests: XCTestCase {
         }
         func flush() { while !pending.isEmpty { pending.removeFirst()() } }
     }
-    let pairs: [(MeetDevice, PadKey, PadKey)] = [(.mic, .r1, .r2), (.camera, .l1, .l2)]
+    let pairs: [(MeetDevice, PadKey, PadKey)] = [(.mic, .r1, .r2), (.camera, .create, .l2)]
 
-    func testShoulderTapTogglesOnceAndReleaseDoesNothing() {
+    func testTapTogglesOnceAndReleaseDoesNothing() {
         var prefs = Preferences()
         prefs.application = .googleMeet
         for (device, tap, hold) in pairs {

@@ -1,3 +1,4 @@
+import ControllerCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable {
@@ -13,7 +14,7 @@ enum SettingsSection: String, CaseIterable {
     }
     var subtitle: String {
         switch self {
-        case .general: return "Startup, updates and access"
+        case .general: return "Startup, shortcuts and access"
         case .controller: return "Light bar and sticks"
         case .keyboard: return "Backlight and OLED"
         case .mouse: return "Buttons and scrolling"
@@ -124,6 +125,7 @@ struct GlobalSettings: View {
     private var general: some View {
         VStack(spacing: 16) {
             GeneralSettings(updates: updates)
+            controllerShortcuts
             Card {
                 Label("macOS permissions", systemImage: "lock.shield").font(.headline)
                     .frame(height: 24)
@@ -143,13 +145,51 @@ struct GlobalSettings: View {
                     }
                 }
             }
-            Card {
+        }
+    }
+
+    private var controllerShortcuts: some View {
+        let shortcuts = service.prefs.globalShortcuts
+        return Card {
+            HStack {
+                Label("Controller shortcuts", systemImage: "gamecontroller").font(.headline)
+                Spacer()
+                Text("Assigned buttons stay reserved across profiles, including Off.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }.frame(height: 24)
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    Image(systemName: "power").font(.title3).foregroundStyle(.secondary)
-                    Text("Choose **Profile → Off** to release buttons and lighting. Your mappings stay saved.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    shortcut("Profile wheel", gesture: "Hold", selection: $service.prefs.globalShortcuts.wheel,
+                        other: shortcuts.openPanel)
+                    Spacer(minLength: 12)
+                    shortcut("Open Overview", gesture: "Press", selection: $service.prefs.globalShortcuts.openPanel,
+                        other: shortcuts.wheel)
+                }
+                Group {
+                    if let wheel = shortcuts.wheel {
+                        Text("Hold \(wheel.name) for 0.45 seconds, choose with the D-pad or left stick, then release to switch profiles.")
+                    } else {
+                        Text("Assign a button to switch profiles with the D-pad or left stick.")
+                    }
+                }.font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func shortcut(_ title: String, gesture: String, selection: Binding<PadKey?>, other: PadKey?) -> some View {
+        HStack(spacing: 12) {
+            Text(title).fontWeight(.medium).frame(width: 144, alignment: .leading)
+            Text(gesture).foregroundStyle(.secondary)
+            Picker(title, selection: selection) {
+                Text("None").tag(PadKey?.none)
+                Divider()
+                ForEach(GlobalShortcuts.availableKeys) { key in
+                    Text(key == other ? "\(key.name) · Swap" : key.name).tag(Optional(key))
                 }
             }
+            .labelsHidden().frame(width: 118)
+            .accessibilityLabel("\(title) · \(gesture)")
+            .help("Choose None to release the button to app mappings. Choosing the other shortcut’s button swaps the assignments.")
         }
     }
 

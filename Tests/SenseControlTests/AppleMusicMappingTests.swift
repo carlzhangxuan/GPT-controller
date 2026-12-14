@@ -12,9 +12,9 @@ final class AppleMusicMappingTests: XCTestCase {
         XCTAssertEqual(mapping.name, "Apple Music")
         let defaults: [PadKey: PadAction] = [
             .cross: .musicPlayPause, .circle: .musicStop, .square: .musicQueue, .triangle: .musicNowPlaying,
-            .l1: .musicPrevious, .r1: .musicNext, .l2: .musicSeekBack, .r2: .musicSeekForward,
+            .l1: .none, .r1: .musicNext, .l2: .musicSeekBack, .r2: .musicSeekForward,
             .left: .musicPrevious, .right: .musicNext, .up: .musicVolumeUp, .down: .musicVolumeDown,
-            .touch: .musicMiniPlayer, .options: .musicOpen, .create: .musicSearch, .l3: .none, .r3: .none,
+            .touch: .musicMiniPlayer, .options: .none, .create: .musicSearch, .l3: .none, .r3: .musicOpen,
         ]
         XCTAssertEqual(mapping.buttons.count, PadKey.allCases.count)
         for key in PadKey.allCases {

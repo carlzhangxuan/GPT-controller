@@ -58,7 +58,7 @@ final class SenseControlTests: XCTestCase {
         XCTAssertFalse(map.matches("Send", key: .r2, prefs: p))
         XCTAssertTrue(map.matches("Return", key: .cross, prefs: p))
         XCTAssertTrue(map.matches("Shift Return", key: .triangle, prefs: p))
-        XCTAssertTrue(map.matches("Undo", key: .l1, prefs: p))
+        XCTAssertTrue(map.matches("Undo", key: .create, prefs: p))
     }
     func testKeyboardSettingsAndManualPriority() throws {
         let rows =

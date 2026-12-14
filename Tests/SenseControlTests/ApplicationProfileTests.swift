@@ -23,8 +23,8 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertFalse(prefs.permits(old.openApp))
         XCTAssertEqual(prefs.launchName, "Google Meet")
         XCTAssertNil(prefs.key(.send))
-        XCTAssertEqual(prefs[.l1], .meetCamera)
-        prefs[.l1] = .none
+        XCTAssertEqual(prefs[.create], .meetCamera)
+        prefs[.create] = .none
         prefs[.circle] = .meetCamera
         let stored = try JSONEncoder().encode(prefs)
         prefs = try JSONDecoder().decode(Preferences.self, from: stored)
@@ -41,7 +41,7 @@ final class ApplicationProfileTests: XCTestCase {
         prefs.application = .googleMeet
         XCTAssertEqual(prefs[.circle], .meetCamera)
         prefs.restoreDefaults()
-        XCTAssertEqual(prefs[.l1], .meetCamera)
+        XCTAssertEqual(prefs[.create], .meetCamera)
         XCTAssertEqual(prefs[.circle], .none)
         XCTAssertEqual(prefs.pointerSpeed, 1050)
     }
@@ -51,7 +51,7 @@ final class ApplicationProfileTests: XCTestCase {
         p.application = .googleMeet
         XCTAssertEqual(p[.r2], .meetHoldMic)
         XCTAssertEqual(p[.r1], .meetMic)
-        XCTAssertEqual(p[.l1], .meetCamera)
+        XCTAssertEqual(p[.create], .meetCamera)
         XCTAssertEqual(p[.l2], .meetHoldCamera)
         XCTAssertEqual(p[.square], .none)
         XCTAssertEqual(p[.triangle], .meetCheck)
@@ -59,7 +59,7 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertEqual(PadKey.allCases.filter { p[$0] != .none }.count, 6)
         XCTAssertEqual(p.application.actions, [.none, .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin])
         let map = ChatKeymap()
-        for (term, key) in [("mute", PadKey.r2), ("video", .l1), ("⌘E", .l2), ("Cmd+D", .r1), ("test", .triangle), ("hold", .cross)] {
+        for (term, key) in [("mute", PadKey.r2), ("video", .create), ("⌘E", .l2), ("Cmd+D", .r1), ("test", .triangle), ("hold", .cross)] {
             XCTAssertTrue(map.matches(term, key: key, prefs: p))
         }
         for term in ["send", "steer", "dictate", "Cmd+Shift+D"] {
@@ -145,6 +145,7 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertEqual(p.voiceLanguage, .chinese)
         XCTAssertEqual(VoiceLanguage.allCases.map(\.rawValue), ["zh-CN", "en-US", "ja-JP"])
         p.application = .voiceInput
+        p.globalShortcuts.wheel = .create
         p.moveDictation(to: .l1)
         p[.cross] = .left
         for language in VoiceLanguage.allCases {
@@ -230,7 +231,7 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertEqual(p[.r2], .meetHoldMic)
         XCTAssertEqual(p[.l1], .meetCheck)
         p.useActiveBuiltIn()
-        XCTAssertEqual(p[.l1], .meetCamera)
+        XCTAssertEqual(p[.create], .meetCamera)
         p.application = .chatGPT
         XCTAssertEqual(p.mappingName, chat.name)
         XCTAssertEqual(p.holdSendMilliseconds, 1000)

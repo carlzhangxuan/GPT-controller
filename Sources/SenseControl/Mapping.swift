@@ -107,6 +107,12 @@ struct Preferences: Equatable, Codable {
     func appName(_ id: String) -> String {
         id == profile.classicBundle ? "ChatGPT Classic" : "ChatGPT"
     }
+    // Missing in preferences written before 1.18. None remains distinct from a missing field.
+    private var savedGlobalShortcuts: GlobalShortcuts?
+    var globalShortcuts: GlobalShortcuts {
+        get { savedGlobalShortcuts ?? GlobalShortcuts() }
+        set { savedGlobalShortcuts = newValue == GlobalShortcuts() ? nil : newValue }
+    }
     var enabled = true
     // Optional for compatibility with mappings saved before native dictation.
     var summonForDictation: Bool?
@@ -166,8 +172,12 @@ struct Preferences: Equatable, Codable {
             }
         }
     }
+    // Store and export the original profile even while its key is reserved.
+    func activeAction(for key: PadKey) -> PadAction {
+        globalShortcuts.reserves(key) ? .none : self[key]
+    }
     func key(_ action: PadAction) -> String? {
-        PadKey.allCases.first { self[$0] == action }?.name
+        PadKey.allCases.first { !globalShortcuts.reserves($0) && self[$0] == action }?.name
     }
     func permits(_ bundle: String?) -> Bool {
         guard application == .chatGPT, enabled, let bundle, apps.contains(bundle) else { return false }
