@@ -61,7 +61,7 @@ final class VoiceInputSession {
     private let destination: () -> VoiceDestination?
     private let ready: () -> Bool
     private var session = 0
-    private var owner: PadKey?
+    private var owner: ChatInput?
     private var target: VoiceDestination?
     private var language: VoiceLanguage = .chinese
     private var draft = VoiceDraft()
@@ -76,13 +76,17 @@ final class VoiceInputSession {
     }
 
     func press(_ key: PadKey, action: PadAction, language: VoiceLanguage) {
+        press(source: .pad(key), action: action, language: language)
+    }
+
+    func press(source: ChatInput, action: PadAction, language: VoiceLanguage) {
         guard action == .talk || action == .send || action.isArrow else { return }
         guard phase == .idle else {
-            if action == .send { notify(phase, "Wait for text, then press Send again.") }
+            if action == .send { notify(phase, "Wait for text, then press Return again.") }
             return
         }
         if action == .talk && !ready() {
-            notify(.idle, "Set up Voice Input in Overview first.")
+            notify(.idle, "Set up General Input in Overview first.")
             return
         }
         guard let field = destination(), field.isCurrent() else {
@@ -96,7 +100,7 @@ final class VoiceInputSession {
 
         session &+= 1
         let token = session
-        owner = key
+        owner = source
         target = field
         self.language = language
         phase = .opening
@@ -116,8 +120,10 @@ final class VoiceInputSession {
         monitor(token)
     }
 
-    func release(_ key: PadKey) {
-        guard key == owner, let field = target else { return }
+    func release(_ key: PadKey) { release(source: .pad(key)) }
+
+    func release(source: ChatInput) {
+        guard source == owner, let field = target else { return }
         owner = nil
         guard field.isCurrent() else { return focusLost() }
         let token = session
@@ -129,7 +135,7 @@ final class VoiceInputSession {
             let line = self.draft.line(language: self.language)
             guard !line.isEmpty else { return self.cancel("No speech detected.") }
             let sent = field.insert(line)
-            self.cancel(sent ? "Review the text before pressing Send." : "Check the text field. Input unconfirmed.")
+            self.cancel(sent ? "Review the text before pressing Return." : "Check the text field. Input unconfirmed.")
         }
     }
 
@@ -139,6 +145,12 @@ final class VoiceInputSession {
             guard self.target?.isCurrent() == true else { return self.focusLost() }
             self.monitor(token)
         }
+    }
+
+    // Unregistering a desktop trigger can discard its release event. Other
+    // devices and a recognition already finishing after a release remain valid.
+    func cancelDesktopHold() {
+        if case .desktop = owner { cancel() }
     }
 
     func focusLost() { cancel("Focus changed. Dictation canceled.") }

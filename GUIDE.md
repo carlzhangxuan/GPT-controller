@@ -1,6 +1,6 @@
 # Sense control guide
 
-[ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [Voice Input](#voice-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
+[ChatGPT](#chatgpt-dictation) · [Google Meet](#google-meet-in-chrome) · [General Input](#general-input) · [Rebuttal](#rebuttal) · [Privacy](#privacy-and-operation)
 
 ## Updates and launch at login
 
@@ -12,21 +12,27 @@ People using 1.10.0 or earlier need to [download the update-enabled version](htt
 
 ## Select a profile
 
-Click the controller icon in the Mac menu bar, then choose **ChatGPT**, **Google Meet** or **Voice Input** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.
+New installations start with **General Input**, the system-wide profile. Upgrades keep your last selection, language and custom mappings. To switch profiles, click the controller icon in the menu bar and choose **ChatGPT**, **Google Meet** or **General Input** under **Profile**. The checkmark shows which mapping is active. You can switch while the Sense control window is closed. Release held buttons before switching.
 
 In **Overview**, check that the controller is connected and Accessibility is enabled. Use **Mapping** to search for a button, action or shortcut. **Restore defaults** clears only the selected profile’s overrides. Pause controls from the menu bar before gaming.
 
-## ChatGPT input devices
+## Input devices
 
-Choose **ChatGPT** in Overview to see the five input categories. Select a connected device in the sidebar. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+Every profile has the same five devices in **Overview**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Use the sliders next to **Profile** for app options, including language setup and Meet tab checks, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
 
 - **Controller** keeps your DualSense controls, light bar and button mappings.
-- **Keyboard** shows the shortcuts sent to ChatGPT. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
+- **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
 - **Mouse** allows mapping middle click and the two standard side buttons. If the manufacturer's software already assigns a gesture to a side button, configure that button to emit Back or Forward first. Pointer speed and wheel settings remain in the vendor app.
 - **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
-- **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or sent to ChatGPT.
+- **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
 
-Keyboard and mouse bindings start at **System default** and are shared by all keyboards or all mice on this Mac. They work only with ChatGPT in front and controls enabled. Conflict warnings indicate a reserved or unavailable key. **Restore defaults** resets the selected device category. Controller JSON imports and exports leave these local bindings alone.
+Keyboard and mouse bindings start at **System default**. Each profile stores its own assignments, shared across all keyboards or all mice on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
+
+- **General Input** works in focused, editable text fields and terminals. Password fields are excluded.
+- **ChatGPT** uses the enabled ChatGPT app in front.
+- **Google Meet** requires the linked meeting tab in the foreground in Chrome. To change meetings, open **Meet controls** and choose **Use tab**. Hold a mapped Join button for one second in preview.
+
+A warning means a shortcut is reserved or unavailable. **Restore defaults** resets only the selected device category in the current profile. Importing or exporting controller JSON leaves these local assignments alone.
 
 ## DualSense light bar
 
@@ -38,13 +44,13 @@ Open **Light bar** beside the controller color in Overview or under **Settings �
 
 Meet colors require a recognized microphone control in the selected meeting with Chrome or Sense control in front. When the control is missing or ambiguous, the light returns to idle. Check Meet itself for the current mute state. Light checks read control labels without starting captions or recording. Availability depends on [light support in Game Controller](https://developer.apple.com/documentation/gamecontroller/gccontroller/light).
 
-## Voice Input
+## General Input
 
-1. Choose **Voice Input** in Overview. Click **Set up Voice Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.
+1. Choose **General Input** in Overview. Click **Set up General Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.
 2. Focus a text field in an app such as Notes or Mail, or a prompt in Terminal or iTerm. Hold **R2**, wait for **Listening**, speak and release. Keep the field focused while the final text arrives. Changing the field, window, profile or language cancels dictation.
 3. Review the inserted line. **×** presses Return, which can **execute a command** in a terminal or add a newline in an editor. Presses during dictation are ignored. The D-pad sends ordinary arrow keys. Command history and accepting a suggestion with **→** depend on the active shell or CLI.
 
-Voice Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
+General Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
 
 ## ChatGPT dictation
 

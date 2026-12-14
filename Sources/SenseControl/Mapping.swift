@@ -103,7 +103,11 @@ struct Preferences: Equatable, Codable {
     var deadZone = 0.19
     var invertScroll = false
     var bindings: [String: PadAction] = [:]
+    // Keep the original 1.14 key for ChatGPT, including when upgrading
+    // while a different profile is active.
     var desktopBindings: [String: PadAction]?
+    var meetDesktopBindings: [String: PadAction]?
+    var generalDesktopBindings: [String: PadAction]?
     subscript(_ key: PadKey) -> PadAction {
         get {
             let action: PadAction
@@ -137,11 +141,14 @@ struct Preferences: Equatable, Codable {
         return allowBoth || openApp == bundle
     }
     static let storeKey = "SenseControl.Preferences.v1"
-    static func load() -> Preferences {
-        guard let data = UserDefaults.standard.data(forKey: storeKey),
-            let value = try? JSONDecoder().decode(Self.self, from: data)
-        else { return Preferences() }
-        return value
+    static func load(from defaults: UserDefaults = .standard) -> Preferences {
+        if let data = defaults.data(forKey: storeKey),
+            let saved = try? JSONDecoder().decode(Self.self, from: data) {
+            return saved
+        }
+        var fresh = Preferences()
+        fresh.application = .voiceInput
+        return fresh
     }
     func save() {
         if let data = try? JSONEncoder().encode(self) {

@@ -52,7 +52,7 @@ private struct VoiceOptions: View {
                             requesting = false
                         }
                     } label: {
-                        Label("Set up Voice Input", systemImage: "mic").frame(maxWidth: .infinity)
+                        Label("Set up General Input", systemImage: "mic").frame(maxWidth: .infinity)
                     }.disabled(requesting).help("Allow Speech Recognition and Microphone access.")
                 case .speech, .microphone:
                     Button(access == .speech ? "Allow Speech Recognition…" : "Allow Microphone…") {
@@ -71,7 +71,6 @@ private struct VoiceOptions: View {
 struct PanelView: View {
     @ObservedObject var service: Service
     let updates: AppUpdates
-    private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     private var prefs: Preferences { service.prefs }
     private var connected: Bool { service.controller != nil }
     private var busy: Bool { service.phase != .idle }
@@ -79,7 +78,7 @@ struct PanelView: View {
     @State private var query = ""
     @State private var showAppOptions = false
     @State private var selectedInput: InputKind?
-    private var dashboard: Bool { prefs.application == .chatGPT && (0...1).contains(service.tab) }
+    private var dashboard: Bool { (0...1).contains(service.tab) }
     private var isRebuttal: Bool { isMeet && service.tab == 3 }
     private var isMeet: Bool { prefs.application == .googleMeet }
     private var isVoice: Bool { prefs.application == .voiceInput }
@@ -87,8 +86,10 @@ struct PanelView: View {
         guard prefs.enabled else { return "Controls paused" }
         guard let tab = service.meetLink.current else { return "Controls · Select Meet in Chrome" }
         if service.meetLink.changed { return "Controls · Confirm tab" }
+        if tab.stage == .unavailable { return "Controls · Check Meet tab" }
         if foregroundPID == tab.identity.pid { return "Controls · Chrome" }
-        if foregroundPID == ProcessInfo.processInfo.processIdentifier { return "Controls · Sense control" }
+        if !connected { return "Controls · Focus the linked Meet tab" }
+        if foregroundPID == ProcessInfo.processInfo.processIdentifier { return "Controller · Sense control" }
         return "Controls · Focus Chrome or Sense control"
     }
     private var talkKey: PadKey? { PadKey.allCases.first { prefs[$0] == .talk } }
@@ -152,17 +153,16 @@ struct PanelView: View {
             Divider()
             Group {
                 switch service.tab {
-                case 0 where dashboard, 1 where dashboard:
-                    DeviceDashboard(service: service, devices: service.inputs, microphone: service.microphone,
-                        selected: $selectedInput, application: { applicationPicker },
-                        controller: { overview }, mapping: { mapping })
-                case 1: mapping
                 case 2: preferences
                 case 3 where isMeet:
                     RebuttalView(session: service.rebuttal, microphone: service.microphone,
                         enabled: prefs.enabled, link: service.meetLink, useTab: service.useMeetTab,
                         refresh: service.refreshMeet)
-                default: overview
+                default:
+                    DeviceDashboard(service: service, devices: service.inputs, microphone: service.microphone,
+                        selected: $selectedInput, application: { applicationPicker },
+                        controller: { overview }, mapping: { mapping })
+                        .id(prefs.application)
                 }
             }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -175,9 +175,17 @@ struct PanelView: View {
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer()
-                if isVoice {
+                if isVoice && dashboard {
+                    Button(prefs.voiceLanguage.shortName) { showAppOptions.toggle() }
+                        .buttonStyle(.link).help("Choose a language or set up Apple Speech.")
+                } else if isVoice {
                     Text(prefs.voiceLanguage.shortName).foregroundStyle(.secondary)
                 } else {
+                    if isMeet && dashboard {
+                        Button("Meet controls") { showAppOptions.toggle() }
+                            .buttonStyle(.link).help("Check the linked Meet tab in Chrome.")
+                        Divider().frame(height: 13)
+                    }
                     Button("Open " + prefs.launchName) { service.openSelectedApp() }
                         .buttonStyle(.link)
                 }
@@ -195,32 +203,23 @@ struct PanelView: View {
                 .processIdentifier
         }
         .onChange(of: service.tab) { _, _ in service.refreshMeet() }
-        .onReceive(tick) { _ in
-            if isMeet { service.refreshMeet() }
-            if prefs.application == .chatGPT { service.refreshInputs() }
-            if service.tab == 0 && connected { service.refreshBattery() }
-            if NSApp.isActive && !busy {
-                service.refresh()
-                service.microphone.refresh()
-            }
-        }
         .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
         .onChange(of: prefs.application) { _, _ in
             query = ""
             showAppOptions = false
-            if prefs.application == .chatGPT { service.refreshInputs(force: true) }
+            service.refreshInputs(force: true)
             service.refreshMeet()
         }
     }
     private var applicationPicker: some View {
         HStack(spacing: 8) {
-            Text(dashboard ? "Profile" : "Application").font(.headline)
+            Text("Profile").font(.headline)
             Spacer()
             Picker("Application", selection: $service.prefs.application) {
                 ForEach(ApplicationProfile.allCases) { app in
                     Text(app.name).tag(app)
                 }
-            }.labelsHidden().frame(width: dashboard ? 136 : 151)
+            }.labelsHidden().frame(width: 136)
             Button {
                 showAppOptions.toggle()
             } label: {
@@ -239,7 +238,7 @@ struct PanelView: View {
                 HStack(spacing: 8) {
                     if let key = service.lastKey {
                         KeyCap(title: key.name, active: service.keys.contains(key))
-                        Text(prefs[key].name).fontWeight(.medium)
+                        Text(prefs.application.actionTitle(prefs[key])).fontWeight(.medium)
                         Spacer()
                         Text(service.keys.contains(key) ? "Pressed" : "Released").foregroundStyle(.secondary)
                     } else {
@@ -289,34 +288,14 @@ struct PanelView: View {
             }.frame(width: 407)
             VStack(spacing: 12) {
                 Card {
-                    if !dashboard { applicationPicker }
-                    else { Label("Voice input", systemImage: "waveform").font(.headline) }
                     if isMeet {
-                        HStack {
-                            Image(systemName: "globe").foregroundStyle(.secondary)
-                            Text(prefs.enabled ? service.meetLink.title : "Controls paused")
-                                .font(.callout.weight(.medium)).lineLimit(1)
-                            Spacer()
-                            if service.meetLink.changed, let selected = service.meetLink.current {
-                                Button("Use tab") { service.useMeetTab(selected.identity) }.controlSize(.small)
-                            }
-                        }
-                        Text(prefs.enabled ? service.meetLink.guidance : "Enable controls to check Meet.")
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
-                                horizontal: false, vertical: true).frame(minHeight: 30, alignment: .topLeading)
-                        HStack {
-                            Button("Check tab") { service.checkMeetTab() }
-                                .help("Check the selected meeting in Chrome without changing any controls.")
-                            Button {
-                                query = ""
-                                service.tab = 1
-                            } label: {
-                                Label("Edit mapping", systemImage: "gamecontroller").frame(maxWidth: .infinity)
-                            }
-                        }
+                        Label("Google Meet", systemImage: "video").font(.headline)
+                        meetTabControls
                     } else if isVoice {
+                        Label("General Input", systemImage: "waveform").font(.headline)
                         VoiceOptions(language: $service.prefs.voiceLanguage)
                     } else {
+                        Label("Dictation", systemImage: "waveform").font(.headline)
                         HStack {
                             Text("Hold to talk")
                             Spacer()
@@ -357,40 +336,24 @@ struct PanelView: View {
                 Card {
                     MicrophonePanel(check: service.microphone, busy: busy)
                 }
-                if dashboard {
-                    Card {
-                        HStack {
-                            Label("Controller mapping", systemImage: "gamecontroller").font(.headline)
-                            Spacer()
-                            Button("Edit") { query = ""; service.tab = 1 }
-                        }
+                Card {
+                    HStack {
+                        Label("Controller mapping", systemImage: "gamecontroller").font(.headline)
+                        Spacer()
+                        Button("Edit") { query = ""; service.tab = 1 }
+                    }
+                    if isMeet {
+                        Text("With the linked tab in front, use ⌘D for the mic and ⌘E for the camera. The controller also works with Sense control in front.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if isVoice {
+                        Text("Return works across apps. In a terminal, it can run a command. Check the text first.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
                         Text(steerHint).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         steerSetting
-                        Spacer(minLength: 0)
                     }
-                } else {
-                    Card {
-                        HStack {
-                            Image(systemName: "accessibility").foregroundStyle(.secondary)
-                            Text("Accessibility").font(.headline)
-                            Spacer()
-                            if service.access {
-                                Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(
-                                    Color.connected
-                                ).font(.callout)
-                            } else {
-                                Button("Open Settings") { service.openAccessibility() }
-                            }
-                        }
-                        Text(
-                            service.access
-                                ? "Enables controls for the selected app."
-                                : "Allow Sense control to operate apps."
-                        )
-                        .font(.callout).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
+                    Spacer(minLength: 0)
                 }
             }
         }
@@ -498,7 +461,7 @@ struct PanelView: View {
                             ForEach(prefs.application.actions) { item in
                                 Text(
                                     item == .send && prefs.application == .chatGPT && prefs.holdSendMilliseconds > 0
-                                        ? "Send / Steer" : item.name
+                                        ? "Send / Steer" : prefs.application.actionTitle(item)
                                 )
                                 .tag(item)
                             }
@@ -570,21 +533,40 @@ struct PanelView: View {
         return "\(key) · Left stick / ←→ Effort · ↑ Models · × Confirm"
     }
 
+    @ViewBuilder private var meetTabControls: some View {
+        HStack {
+            Image(systemName: "globe").foregroundStyle(.secondary)
+            Text(prefs.enabled ? service.meetLink.title : "Controls paused")
+                .font(.callout.weight(.medium)).lineLimit(1)
+            Spacer()
+            if service.meetLink.changed, let selected = service.meetLink.current {
+                Button("Use tab") { service.useMeetTab(selected.identity) }.controlSize(.small)
+            }
+        }
+        Text(prefs.enabled ? service.meetLink.guidance : "Enable controls to check Meet.")
+            .font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
+                horizontal: false, vertical: true).frame(minHeight: 30, alignment: .topLeading)
+        Button("Check tab") { service.checkMeetTab() }
+            .help("Check the selected meeting in Chrome without changing any controls.")
+    }
+
     private var applicationOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(prefs.application.name + " options").font(.headline)
             if isVoice {
-                Text("Focus a text field or terminal. Hold the dictate button until you finish speaking. Changing focus cancels dictation.")
-                Text("Review the text before pressing Send. It presses Return, which can run a command in a terminal.")
+                VoiceOptions(language: $service.prefs.voiceLanguage)
+                Text("Hold to dictate in the focused app. Changing focus cancels dictation.")
+                Text("Review the text before pressing Return. It can run a command in a terminal.")
                 Button("Edit mapping") {
                     showAppOptions = false
                     query = ""
                     service.tab = 1
                 }
             } else if isMeet {
-                Label("Google Chrome · Preview & in call", systemImage: "video")
+                meetTabControls
+                Divider()
                 Text(
-                    "Keep either Chrome or Sense control in front. Meet uses ⌘D and ⌘E when focused. With this panel in front, the app presses the selected room’s controls directly."
+                    "Use the controller with Chrome or Sense control in front. Keyboard and mouse mappings work only when the linked Meet tab is in front."
                 )
                 Text(
                     "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."

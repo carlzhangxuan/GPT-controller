@@ -16,52 +16,93 @@ private struct DeviceSearch: View {
     }
 }
 
+private struct KeyboardSummary: View {
+    let keyboards: [DesktopHID]
+
+    var body: some View {
+        HStack {
+            Text(keyboards.map { $0.name + " · " + $0.transport }.joined(separator: "   /   "))
+                .foregroundStyle(.secondary).lineLimit(2)
+            Spacer()
+            if keyboards.contains(where: { $0.id.contains(":0b05:") }),
+                let gear = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.asus.acgearmac") {
+                Button("Armoury Crate Gear") { NSWorkspace.shared.open(gear) }.buttonStyle(.link)
+            }
+        }
+    }
+}
+
 struct KeyboardOverview: View {
     @ObservedObject var service: Service
     let keyboards: [DesktopHID]
     @State private var query = ""
 
-    private var matches: [PadAction] {
-        PadAction.allCases.filter { action in
-            guard action.usesShortcut else { return false }
+    private var profile: ApplicationProfile { service.prefs.application }
+
+    private func output(_ action: PadAction) -> (source: String, title: String, search: String) {
+        switch profile {
+        case .chatGPT:
             let key = service.keymap.shortcut(action, service.prefs)
-            return query.isEmpty || [action.name, key?.text ?? "", key?.title ?? "", action == .talk ? "voice" : ""]
-                .contains { $0.localizedCaseInsensitiveContains(query) }
+            return (service.keymap.source(action, service.prefs), key?.title ?? "Set shortcut", key?.text ?? "")
+        case .googleMeet:
+            if let device = action.meetDevice {
+                return (action.temporary ? "Hold and release" : "Toggle", device.shortcut.title, device.shortcut.text)
+            }
+            return action == .meetJoin ? ("Hold 1 s", "Join button", "preview") : ("Meet audio", "Check mic", "test")
+        case .voiceInput:
+            guard let stroke = VoiceDestination.stroke(action) else {
+                return ("On this Mac", "Apple Speech", "voice")
+            }
+            let key = Shortcut(stroke)
+            return ("Focused field", key.title, key.text)
+        }
+    }
+
+    private var matches: [PadAction] {
+        let actions = profile == .chatGPT ? PadAction.allCases.filter(\.usesShortcut) :
+            profile.desktopActions.filter { $0 != .none }
+        return actions.filter { action in
+            let result = output(action)
+            return query.isEmpty || [profile.actionTitle(action), result.source, result.search, result.title,
+                action == .talk ? "voice" : ""].contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    private var hint: String {
+        switch profile {
+        case .chatGPT: return "These shortcuts are sent to ChatGPT. Use Map keys to add your own keyboard controls."
+        case .googleMeet: return "Meet uses these controls in Chrome. Use Map keys to add shortcuts for the linked tab."
+        case .voiceInput: return "These actions work in the focused text field or terminal. Use Map keys to add shortcuts."
         }
     }
 
     var body: some View {
         Card {
             HStack {
-                Text("ChatGPT shortcuts").font(.title2.weight(.semibold))
+                Text(profile.name + " shortcuts").font(.title2.weight(.semibold))
                 Spacer()
-                Button("Rescan ChatGPT") { service.rescan() }
+                if profile == .chatGPT { Button("Rescan ChatGPT") { service.rescan() } }
                 Button("Map keys") { service.tab = 1 }.buttonStyle(.borderedProminent)
             }
-            HStack {
-                Text(keyboards.map { $0.name + " · " + $0.transport }.joined(separator: "   /   "))
-                    .foregroundStyle(.secondary).lineLimit(2)
-                Spacer()
-                if keyboards.contains(where: { $0.id.contains(":0b05:") }),
-                    let gear = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.asus.acgearmac") {
-                    Button("Armoury Crate Gear") { NSWorkspace.shared.open(gear) }.buttonStyle(.link)
-                }
-            }
-            Text("These shortcuts are sent to ChatGPT. Use Map keys to add your own keyboard controls.")
+            KeyboardSummary(keyboards: keyboards)
+            Text(hint)
                 .font(.callout).foregroundStyle(.secondary)
             DeviceSearch(query: $query, placeholder: "Search actions or shortcuts")
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(matches) { action in
+                        let result = output(action)
                         HStack {
-                            Text(action == .talk ? "Dictation" : action.name)
+                            Text(action == .talk ? "Dictation" : profile.actionTitle(action))
                             Spacer()
-                            Text(service.keymap.source(action, service.prefs)).font(.callout).foregroundStyle(.secondary)
-                            Button(service.keymap.shortcut(action, service.prefs)?.title ?? "Set shortcut") {
-                                service.editing = action
+                            Text(result.source).font(.callout).foregroundStyle(.secondary)
+                            if profile == .chatGPT {
+                                Button(result.title) { service.editing = action }
+                                    .frame(width: 126, alignment: .trailing)
+                                    .accessibilityLabel("Edit " + action.name + " shortcut")
+                            } else {
+                                Text(result.title).font(.body.weight(.medium)).frame(width: 126, alignment: .trailing)
                             }
-                            .frame(width: 126, alignment: .trailing)
-                            .accessibilityLabel("Edit " + action.name + " shortcut")
                         }.padding(.horizontal, 6).frame(height: 37)
                         Divider()
                     }
@@ -72,12 +113,31 @@ struct KeyboardOverview: View {
     }
 }
 
+extension ApplicationProfile {
+    func actionTitle(_ action: PadAction) -> String {
+        self == .voiceInput && action == .send ? "Return" : action.name
+    }
+}
+
 struct DesktopBindingsView: View {
     @ObservedObject var service: Service
     let mouse: Bool
     var mice: [DesktopHID] = []
+    var keyboards: [DesktopHID] = []
     @State private var query = ""
     @State private var assignedOnly = false
+    private var profile: ApplicationProfile { service.prefs.application }
+    private var scopeHint: String {
+        let devices = mouse ? "mice" : "keyboards"
+        switch profile {
+        case .chatGPT:
+            return "Mappings apply to all \(devices) while ChatGPT is in front. Other apps keep their usual controls."
+        case .googleMeet:
+            return "All \(devices) use these mappings only when Chrome is active and the linked Meet tab is selected."
+        case .voiceInput:
+            return "These mappings work in focused text fields and terminals on all \(devices). Check commands before pressing Return."
+        }
+    }
     private var logiOptions: URL? {
         guard mice.contains(where: { $0.id.contains(":046d:") }) else { return nil }
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.logi.optionsplus")
@@ -87,7 +147,8 @@ struct DesktopBindingsView: View {
         return DesktopTrigger.keyCodes.map(DesktopTrigger.key).filter { trigger in
             let action = service.prefs.desktopAction(trigger)
             if assignedOnly && action == .none { return false }
-            return query.isEmpty || [trigger.title, action.name, action == .talk ? "voice" : ""]
+            return query.isEmpty || [trigger.title, profile.actionTitle(action), action.name,
+                action == .talk ? "voice" : "", action == .none ? "system default" : ""]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
@@ -98,8 +159,8 @@ struct DesktopBindingsView: View {
                 Text(mouse ? "Mouse buttons" : "Keyboard mapping").font(.title2.weight(.semibold))
                 Spacer()
                 if !mouse {
-                    Button("ChatGPT shortcuts") { service.tab = 0 }
-                } else if let options = logiOptions {
+                    Button(profile.name + " shortcuts") { service.tab = 0 }
+                } else if mouse, let options = logiOptions {
                     Button("Open Logi Options+") { NSWorkspace.shared.open(options) }
                 }
                 Button("Restore defaults") { service.prefs.restoreDesktop(mouse: mouse) }
@@ -112,11 +173,12 @@ struct DesktopBindingsView: View {
                         Text(item.transport).foregroundStyle(.secondary)
                     }
                 }
-                Text("Mappings apply to all mice while ChatGPT is in front. Other apps keep their usual controls.")
-                    .font(.callout).foregroundStyle(.secondary)
-            } else {
-                Text("Hold Control and Option with a key to trigger its action in ChatGPT. Typing alone stays unchanged.")
-                    .font(.callout).foregroundStyle(.secondary)
+            } else if profile != .chatGPT {
+                KeyboardSummary(keyboards: keyboards)
+            }
+            Text(scopeHint).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !mouse {
                 HStack(spacing: 18) {
                     DeviceSearch(query: $query, placeholder: "Search keys or actions")
                     Toggle("Assigned only", isOn: $assignedOnly).fixedSize()
@@ -146,10 +208,16 @@ struct DesktopBindingsView: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(mouse ? "Side buttons must send standard Back and Forward clicks."
-                    : "These bindings apply to all keyboards on this Mac while ChatGPT is in front.")
+                    : "Hold Control and Option with a mapped key. Typing without those modifiers stays unchanged.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func gesture(_ action: PadAction) -> String {
+        if action == .meetJoin { return "Hold 1 s" }
+        if action == .talk || action.temporary { return "Hold & release" }
+        return "Press"
     }
 
     private func row(_ trigger: DesktopTrigger) -> some View {
@@ -163,15 +231,15 @@ struct DesktopBindingsView: View {
                     if conflict {
                         Label("Unavailable", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
                     } else {
-                        Text(action == .talk ? "Hold & release" : "Press").foregroundStyle(.secondary)
+                        Text(gesture(action)).foregroundStyle(.secondary)
                     }
                 }
                 Picker(trigger.title, selection: Binding(
                     get: { service.prefs.desktopAction(trigger) },
                     set: { service.prefs.assign($0, to: trigger) }
                 )) {
-                    ForEach(DesktopTrigger.actions) { item in
-                        Text(item == .none ? "System default" : item.name).tag(item)
+                    ForEach(profile.desktopActions) { item in
+                        Text(item == .none ? "System default" : profile.actionTitle(item)).tag(item)
                     }
                 }.labelsHidden().frame(width: 178).accessibilityLabel(trigger.title)
             }.frame(height: 38).padding(.horizontal, 6)

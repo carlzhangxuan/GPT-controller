@@ -79,10 +79,10 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
         case .controller:
             if isMapping { mapping() } else { controller() }
         case .keyboard:
-            if isMapping {
-                DesktopBindingsView(service: service, mouse: false)
-            } else {
+            if !isMapping {
                 KeyboardOverview(service: service, keyboards: snapshot.keyboards)
+            } else {
+                DesktopBindingsView(service: service, mouse: false, keyboards: snapshot.keyboards)
             }
         case .mouse:
             DesktopBindingsView(service: service, mouse: true, mice: snapshot.mice)

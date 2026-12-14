@@ -75,6 +75,27 @@ final class MeetLinkTests: XCTestCase {
         XCTAssertEqual(service.status, "Check your microphone in Meet.")
     }
 
+    func testClosingPanelWithHotkeysRetainsOnlyTheRoomAndRequiresFreshVerification() {
+        var prefs = Preferences()
+        prefs.application = .googleMeet
+        prefs.assign(.meetMic, to: .mouse(3))
+        let service = Service(preferences: prefs, save: { _ in })
+        let original = tab()
+        service.applyMeetProbe(.success(.init(identity: original, stage: .ready)))
+        service.suspendPanel()
+        XCTAssertEqual(service.meetLink.bound, original)
+        XCTAssertNil(service.meetLink.current)
+        XCTAssertNil(service.meetLink.captureTarget)
+        let other = tab("bbb-bbbb-bbb")
+        service.applyMeetProbe(.success(.init(identity: other, stage: .ready)))
+        XCTAssertTrue(service.meetLink.changed)
+        XCTAssertNil(service.meetLink.captureTarget)
+        service.useMeetTab(other)
+        XCTAssertEqual(service.meetLink.bound, other)
+        service.prefs.enabled = false
+        XCTAssertNil(service.meetLink.bound)
+    }
+
     func testChangingProfileOrSuspendingPanelReleasesTheBoundRoom() {
         var prefs = Preferences()
         prefs.application = .googleMeet

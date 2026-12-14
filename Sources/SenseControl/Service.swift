@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import ControllerCore
 import SwiftUI
@@ -8,7 +9,10 @@ final class Service: ObservableObject {
         didSet {
             guard prefs != oldValue else { return }
             savePreferences(prefs)
-            if prefs.desktopBindings != oldValue.desktopBindings { unavailableTriggers = [] }
+            if prefs.application != oldValue.application || prefs.activeDesktopBindings != oldValue.activeDesktopBindings {
+                unavailableTriggers = []
+                desktopBindingsChanged = true
+            }
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
                 if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
@@ -49,12 +53,15 @@ final class Service: ObservableObject {
     let display: ControllerDisplay
     let lightBar = ControllerLight()
     private var sessionActive = false
-    private var meetLightTimer: Timer?
+    private var refreshTimer: Timer?
     private var lightMicrophone: Bool?
     @Published var editing: PadAction?
     let inputs = InputDevices()
     private let triggers = DesktopTriggers()
-    private var desktopPID: pid_t?
+    private var desktopTarget: DesktopTarget?
+    private var desktopBindingsChanged = false
+    private var desktopHeld = [DesktopTrigger: PadAction]()
+    private let desktopFocus = DesktopFocusObserver()
     private var desktopPlan = DesktopPlan()
     private var desktopGeneration = 0
     @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
@@ -97,7 +104,7 @@ final class Service: ObservableObject {
     private typealias SendRequest = ChatSend<AXUIElement>
     private var pendingSend: SendRequest?
     private var sendPress = TimedPress<Composer>()
-    private var joinHold = TimedPress<ChromeMeet>()
+    private var joinHold = TimedPressBySource<ChatInput, ChromeMeet>()
     private lazy var meetMic = MeetMediaControl(.mic, report: meetFeedback)
     private lazy var meetCamera = MeetMediaControl(.camera, report: meetFeedback)
     private lazy var meetFeedback: (String, Bool) -> Void = { [weak self] message, warning in
@@ -114,7 +121,7 @@ final class Service: ObservableObject {
         meetMic.release()
         meetCamera.release()
     }
-    private var pendingJoin: PadKey?
+    private var pendingJoin: ChatInput?
     private var actionID = 0
     private var targetPID: pid_t?
     private var steerBlockedUntil = 0.0
@@ -225,6 +232,21 @@ final class Service: ObservableObject {
             self.display.stick(isLeft, stick)
         }
         hub.start()
+        // The panel may be closed or showing Settings while a desktop
+        // binding still needs device discovery and a verified Meet target.
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self, self.sessionActive else { return }
+            if NSApp.isActive || self.prefs.activeDesktopBindings != nil { self.refresh() }
+            self.refreshInputs()
+            self.refreshMeet()
+            if self.panelVisible {
+                if self.tab == 0 && self.controller != nil { self.refreshBattery() }
+                if NSApp.isActive && self.phase == .idle { self.microphone.refresh() }
+            }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
     }
     func refreshBattery() {
         display.updateBattery(hub.battery)
@@ -239,34 +261,62 @@ final class Service: ObservableObject {
         }
     }
     func refreshInputs(force: Bool = false) {
-        guard sessionActive, prefs.application == .chatGPT else { return }
-        if force || (panelVisible && NSApp.isActive && tab <= 1) || (prefs.desktopBindings != nil && activePID != nil) {
+        guard sessionActive else { return }
+        if force || (panelVisible && NSApp.isActive && tab <= 1) || desktopEnabled {
             inputs.refresh(force: force)
         }
         configureDesktop()
     }
 
+    private var desktopEnabled: Bool {
+        sessionActive && access && prefs.enabled && editing == nil && prefs.activeDesktopBindings?.isEmpty == false
+    }
+
+    private var currentDesktopTarget: DesktopTarget? {
+        guard desktopEnabled, let app = NSWorkspace.shared.frontmostApplication, app.isActive else { return nil }
+        return DesktopTarget.resolve(prefs: prefs, pid: app.processIdentifier, bundle: app.bundleIdentifier,
+            ownPID: getpid(), link: meetLink, secure: IsSecureEventInputEnabled(),
+            editable: prefs.application == .voiceInput && VoiceDestination.focused()?.isCurrent() == true)
+    }
+
     private func configureDesktop() {
-        let target = sessionActive && access && editing == nil && prefs.desktopBindings != nil ? activePID : nil
+        let watch = desktopEnabled && prefs.application == .voiceInput
+        desktopFocus.follow(watch ? NSWorkspace.shared.frontmostApplication?.processIdentifier : nil) { [weak self] in
+            self?.configureDesktop()
+        }
+        let target = currentDesktopTarget
         let next = target == nil ? DesktopPlan() : DesktopPlan(prefs: prefs, keymap: keymap,
             keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty)
-        guard desktopPID != target || desktopPlan != next else { return }
+        guard desktopBindingsChanged || desktopTarget != target || desktopPlan != next else { return }
+        desktopBindingsChanged = false
         desktopGeneration &+= 1
         triggers.stop()
-        if case .desktop = gate.owner, phase == .opening || phase == .listening {
-            // Reconfiguration drops the old registration’s release event.
-            interrupt()
-        }
-        desktopPID = target
+        desktopHeld.removeAll()
+        desktopTarget = target
         desktopPlan = next
+        // Registration changes can swallow the old up event. End only the
+        // gestures owned by those inputs, leaving controller holds intact.
+        if case .desktop = gate.owner, phase == .opening || phase == .listening { interrupt() }
+        voiceInput.cancelDesktopHold()
+        if case .desktop = pendingJoin { cancelAction() }
+        meetMic.releaseDesktopHold()
+        meetCamera.releaseDesktopHold()
         guard let target else { return }
         let token = desktopGeneration
         let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
-            guard let self, self.desktopGeneration == token, self.activePID == target,
-                self.prefs.enabled, self.access, self.editing == nil else { return }
-            let action = self.prefs.desktopAction(input)
-            guard action != .none else { return }
-            self.chatAction(.desktop(input), action: action, down: down)
+            guard let self, self.desktopGeneration == token else { return }
+            guard self.currentDesktopTarget == target else {
+                self.configureDesktop()
+                return
+            }
+            if down {
+                let action = self.prefs.desktopAction(input)
+                guard action != .none, self.desktopHeld[input] == nil else { return }
+                self.desktopHeld[input] = action
+                self.route(.desktop(input), action: action, down: true)
+            } else if let action = self.desktopHeld.removeValue(forKey: input) {
+                self.route(.desktop(input), action: action, down: false)
+            }
         }
         unavailableTriggers = failures.union(next.conflicts)
         if !unavailableTriggers.isEmpty { status = "Some inputs are unavailable. Check Mapping." }
@@ -335,10 +385,13 @@ final class Service: ObservableObject {
         if prefs.application == .googleMeet {
             releaseMeetDevices()
             cancelAction()
-            resetMeetLink()
+            // A hidden panel must not silently authorize a different room.
+            resetMeetLink(keepBound: prefs.enabled && prefs.activeDesktopBindings?.isEmpty == false)
         }
     }
     func stop() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
         sessionActive = false
         configureDesktop()
         updateLight()
@@ -351,14 +404,18 @@ final class Service: ObservableObject {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        route(.pad(key), action: action, down: down)
+    }
+
+    private func route(_ key: ChatInput, action: PadAction, down: Bool) {
         if prefs.application == .voiceInput {
             if !down {
-                if action == .talk { voiceInput.release(key) }
+                if action == .talk { voiceInput.release(source: key) }
                 return
             }
             guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
             if action == .talk { microphone.cancel() }
-            voiceInput.press(key, action: action, language: prefs.voiceLanguage)
+            voiceInput.press(source: key, action: action, language: prefs.voiceLanguage)
             return
         }
         if prefs.application == .googleMeet {
@@ -366,15 +423,15 @@ final class Service: ObservableObject {
                 meetButton(key, action)
             } else if action == .meetHoldMic {
                 if meetMic.active { invalidateMicReading() }
-                meetMic.release(key)
+                meetMic.release(source: key)
             } else if action == .meetHoldCamera {
-                meetCamera.release(key)
+                meetCamera.release(source: key)
             } else if pendingJoin == key {
                 resolveJoin(key, joinHold.release(key, now: now))
             }
             return
         }
-        chatAction(.pad(key), action: action, down: down)
+        chatAction(key, action: action, down: down)
     }
 
     private func chatAction(_ input: ChatInput, action: PadAction, down: Bool) {
@@ -866,13 +923,29 @@ final class Service: ObservableObject {
             }.store(in: &panelEvents)
     }
 
-    private func resetMeetLink() {
+    private func resetMeetLink(keepBound: Bool = false) {
         probing?.cancel()
         probing = nil
         lightMicrophone = nil
         updateLight()
         if tabNoticeExpires != nil { status = "" }
-        if meetLink != MeetLink() { meetLink = MeetLink() }
+        if meetLink != MeetLink() {
+            if keepBound, meetLink.bound != nil {
+                meetLink.lost("Select the linked Meet tab in Chrome.")
+            } else {
+                meetLink = MeetLink()
+            }
+            configureDesktop()
+        }
+    }
+
+    private var monitorMeetDesktop: Bool {
+        desktopEnabled && prefs.application == .googleMeet &&
+            NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ChromeMeet.bundle
+    }
+
+    private var panelChecksMeet: Bool {
+        panelVisible && (tab == 0 || tab == 1 || tab == 3)
     }
 
     private var monitorMeetLight: Bool {
@@ -897,27 +970,9 @@ final class Service: ObservableObject {
     private func updateLight() {
         guard sessionActive else {
             lightBar.stop()
-            meetLightTimer?.invalidate()
-            meetLightTimer = nil
             return
         }
-        if monitorMeetLight {
-            if meetLightTimer == nil {
-                let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-                    guard let self, self.meetInFront else { return }
-                    // Overview and Rebuttal already refresh on their own timer.
-                    if self.panelVisible && (self.tab == 0 || self.tab == 3) { return }
-                    self.refreshMeet()
-                }
-                timer.tolerance = 0.2
-                RunLoop.main.add(timer, forMode: .common)
-                meetLightTimer = timer
-            }
-        } else {
-            meetLightTimer?.invalidate()
-            meetLightTimer = nil
-            lightMicrophone = nil
-        }
+        if !monitorMeetLight { lightMicrophone = nil }
         let signal = LightSignal.resolve(profile: prefs.application, phase: phase, microphoneOn: lightMicrophone)
         lightBar.update(output: hub.lightBar, connected: controller != nil, enabled: prefs.enabled,
             profile: prefs.application, signal: signal)
@@ -938,16 +993,16 @@ final class Service: ObservableObject {
     // The panel reads readiness, never speech, before the user requests Start.
     // Poll away from the main thread so a slow Chrome tree cannot block release.
     func refreshMeet() {
-        let forPanel = panelVisible && (tab == 0 || tab == 3)
-        guard prefs.application == .googleMeet, prefs.enabled, probing == nil,
-            forPanel || (monitorMeetLight && meetInFront) else { return }
+        let forPanel = panelChecksMeet
+        guard sessionActive, prefs.application == .googleMeet, prefs.enabled, probing == nil,
+            forPanel || monitorMeetDesktop || (monitorMeetLight && meetInFront) else { return }
         probing = Task { @MainActor [weak self] in
             let result: Result<MeetReadiness, Error>
             do { result = .success(try await MeetCaptionReader.probe()) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
             self.probing = nil
-            if forPanel && self.panelVisible && (self.tab == 0 || self.tab == 3) {
+            if (forPanel && self.panelChecksMeet) || self.monitorMeetDesktop {
                 self.applyMeetProbe(result)
             }
             self.updateMeetLight(result)
@@ -966,6 +1021,7 @@ final class Service: ObservableObject {
         if let expiry = tabNoticeExpires, next != meetLink || now >= expiry { status = "" }
         guard next != meetLink else { return }
         meetLink = next
+        configureDesktop()
         if next.changed {
             cancelAction()
             releaseMeetDevices()
@@ -976,6 +1032,7 @@ final class Service: ObservableObject {
         guard !rebuttal.active, meetLink.useSelected(candidate) else { return }
         cancelAction()
         releaseMeetDevices()
+        configureDesktop()
         showTabNotice("Selected " + candidate.code)
         refreshMeet()
     }
@@ -992,7 +1049,14 @@ final class Service: ObservableObject {
         catch { showTabNotice(error.localizedDescription) }
     }
 
-    private func meetButton(_ key: PadKey, _ action: PadAction) {
+    private func isHeld(_ source: ChatInput) -> Bool {
+        switch source {
+        case .pad(let key): return keys.contains(key)
+        case .desktop(let trigger): return desktopHeld[trigger] == .meetJoin
+        }
+    }
+
+    private func meetButton(_ key: ChatInput, _ action: PadAction) {
         let pressedAt = now
         guard prefs.enabled, editing == nil else { return }
         cancelAction()
@@ -1018,7 +1082,7 @@ final class Service: ObservableObject {
         }
         if let device = action.meetDevice {
             let control = device == .mic ? meetMic : meetCamera
-            control.press(key, temporary: action.temporary, in: meet)
+            control.press(source: key, temporary: action.temporary, in: meet)
             if device == .mic && control.active { invalidateMicReading() }
             return
         }
@@ -1039,22 +1103,23 @@ final class Service: ObservableObject {
         report("Hold \(key.name) for 1 second to join. Release early to cancel.")
         let remaining = max(0, pressedAt + 1 - now)
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            guard let self, self.actionID == token, self.pendingJoin == key, self.keys.contains(key) else { return }
+            guard let self, self.actionID == token, self.pendingJoin == key, self.isHeld(key) else { return }
             self.resolveJoin(key, self.joinHold.timeout(hold))
         }
     }
 
-    private func resolveJoin(_ key: PadKey, _ result: TimedPress<ChromeMeet>.Result?) {
+    private func resolveJoin(_ key: ChatInput, _ result: TimedPressBySource<ChatInput, ChromeMeet>.Result?) {
         guard let result, pendingJoin == key else { return }
         pendingJoin = nil
         guard result.gesture == .hold else {
             report("Hold \(key.name) for one second to join.")
             return
         }
-        guard prefs.application == .googleMeet, prefs.enabled, prefs[key] == .meetJoin,
+        guard prefs.application == .googleMeet, prefs.enabled, prefs.action(for: key) == .meetJoin,
             editing == nil, !meetMic.active, !meetCamera.active, hasControlAccess()
         else { return }
         let token = actionID
+        if case .desktop = key, currentDesktopTarget?.room != result.context.identity { return }
         guard !meetLink.changed, result.context.identity.matches(meetLink.bound) else {
             report("Meet tab changed. Join canceled.")
             return

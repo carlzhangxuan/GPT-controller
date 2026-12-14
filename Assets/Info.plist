@@ -7,8 +7,8 @@
   <key>CFBundleIdentifier</key><string>com.carlzhangxuan.SenseControl</string>
   <key>CFBundleExecutable</key><string>SenseControl</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.14.0</string>
-  <key>CFBundleVersion</key><string>29</string>
+  <key>CFBundleShortVersionString</key><string>1.15.0</string>
+  <key>CFBundleVersion</key><string>30</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -19,7 +19,7 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Read buttons on your paired DualSense controller.</string>
   <key>NSCameraUsageDescription</key><string>Show a live, local preview of your selected camera when you click Start preview. No video is saved or sent.</string>
-  <key>NSMicrophoneUsageDescription</key><string>Use the Mac microphone for Voice Input, the five-second level test or local Rebuttal captions. Audio is not saved.</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>Use Apple on-device speech recognition to type into the focused app with Voice Input or transcribe local speech in Rebuttal.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Use the Mac microphone for General Input, the five-second level test or local Rebuttal captions. Audio is not saved.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Use Apple on-device speech recognition to type into the focused app with General Input or transcribe local speech in Rebuttal.</string>
 </dict>
 </plist>

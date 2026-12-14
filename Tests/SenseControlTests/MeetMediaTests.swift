@@ -77,6 +77,65 @@ final class MeetMediaTests: XCTestCase {
         XCTAssertEqual(room.commands, ["Microphone on", "Camera on", "Camera off", "Microphone off"])
     }
 
+    func testOnlyTheFirstSourceCanEndTheTemporaryHold() {
+        for (device, _, key) in pairs {
+            let sources: [ChatInput] = [.pad(key), .desktop(.key(2)), .desktop(.mouse(2))]
+            for owner in sources {
+                let room = Room()
+                let control = room.control(device)
+                control.press(source: owner, temporary: true, in: room)
+                for other in sources where other != owner {
+                    control.press(source: other, temporary: true, in: room)
+                    control.release(source: other)
+                }
+                room.flush()
+                XCTAssertEqual(room.commands, ["\(device.name) on"])
+                XCTAssertTrue(control.active)
+                control.release(source: owner)
+                control.release(source: owner)
+                room.flush()
+                XCTAssertEqual(room.commands, ["\(device.name) on", "\(device.name) off"])
+                XCTAssertFalse(control.active)
+            }
+        }
+    }
+
+    func testReconfiguringDesktopTriggersLeavesControllerMediaAlone() {
+        let room = Room()
+        let mic = room.control(.mic), camera = room.control(.camera)
+        mic.press(.r2, temporary: true, in: room)
+        camera.press(source: .desktop(.mouse(3)), temporary: true, in: room)
+        room.flush()
+        mic.releaseDesktopHold()
+        camera.releaseDesktopHold()
+        room.flush()
+        XCTAssertEqual(room.states, [.mic: true, .camera: false])
+        camera.press(.l2, temporary: true, in: room)
+        camera.release(source: .desktop(.mouse(3)))
+        room.flush()
+        XCTAssertEqual(room.states, [.mic: true, .camera: true])
+        camera.release(.l2)
+        mic.release(.r2)
+        room.flush()
+        XCTAssertEqual(room.states, [.mic: false, .camera: false])
+    }
+
+    func testDesktopTeardownRestoresDelayedHoldButKeepsExplicitToggle() {
+        let room = Room()
+        let mic = room.control(.mic), camera = room.control(.camera)
+        room.delayed = true
+        mic.press(source: .desktop(.key(3)), temporary: true, in: room)
+        camera.press(source: .desktop(.mouse(3)), temporary: false, in: room)
+        mic.releaseDesktopHold()
+        camera.releaseDesktopHold()
+        room.delayed = false
+        room.states = [.mic: true, .camera: true]
+        room.flush()
+        XCTAssertEqual(room.commands, ["Microphone on", "Camera on", "Microphone off"])
+        XCTAssertFalse(mic.active)
+        XCTAssertFalse(camera.active)
+    }
+
     func testFastReleaseWaitsForDelayedOnAndNeverOpensTwice() {
         for (device, _, hold) in pairs {
             let room = Room()

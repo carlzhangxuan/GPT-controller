@@ -7,6 +7,13 @@ enum ChatInput: Equatable {
     case pad(PadKey)
     case desktop(DesktopTrigger)
 
+    var name: String {
+        switch self {
+        case .pad(let key): return key.name
+        case .desktop(let trigger): return trigger.title
+        }
+    }
+
     var padKey: PadKey? {
         if case let .pad(key) = self { return key }
         return nil
@@ -26,6 +33,13 @@ extension DesktopTrigger {
         }
         if group(lhs) != group(rhs) { return group(lhs) < group(rhs) }
         return lhs.localizedStandardCompare(rhs) == .orderedAscending
+    }
+
+    var supported: Bool {
+        switch self {
+        case .mouse(let button): return Self.mouseButtons.contains(button)
+        case .key(let code): return Shortcut.names[code] != nil
+        }
     }
 
     var title: String {
@@ -49,24 +63,83 @@ extension DesktopTrigger {
     }
 }
 
+extension ApplicationProfile {
+    var desktopActions: [PadAction] {
+        switch self {
+        case .chatGPT: return DesktopTrigger.actions
+        case .googleMeet: return [.none, .meetMic, .meetHoldMic, .meetCamera, .meetHoldCamera, .meetCheck, .meetJoin]
+        case .voiceInput: return [.none, .talk, .send, .up, .down, .left, .right]
+        }
+    }
+}
+
 extension Preferences {
+    var activeDesktopBindings: [String: PadAction]? {
+        get {
+            switch application {
+            case .chatGPT: return desktopBindings
+            case .googleMeet: return meetDesktopBindings
+            case .voiceInput: return generalDesktopBindings
+            }
+        }
+        set {
+            let value = newValue?.isEmpty == false ? newValue : nil
+            switch application {
+            case .chatGPT: desktopBindings = value
+            case .googleMeet: meetDesktopBindings = value
+            case .voiceInput: generalDesktopBindings = value
+            }
+        }
+    }
+
+    func action(for source: ChatInput) -> PadAction {
+        switch source {
+        case .pad(let key): return self[key]
+        case .desktop(let trigger): return desktopAction(trigger)
+        }
+    }
+
     func desktopAction(_ input: DesktopTrigger) -> PadAction {
-        guard application == .chatGPT, let action = desktopBindings?[input.id],
-            DesktopTrigger.actions.contains(action) else { return .none }
+        guard input.supported, let action = activeDesktopBindings?[input.id],
+            application.desktopActions.contains(action) else { return .none }
         return action
     }
 
     mutating func assign(_ action: PadAction, to input: DesktopTrigger) {
-        guard application == .chatGPT, DesktopTrigger.actions.contains(action) else { return }
-        var map = desktopBindings ?? [:]
+        guard input.supported, application.desktopActions.contains(action) else { return }
+        var map = activeDesktopBindings ?? [:]
         map[input.id] = action == .none ? nil : action
-        desktopBindings = map.isEmpty ? nil : map
+        activeDesktopBindings = map
     }
 
     mutating func restoreDesktop(mouse: Bool) {
-        guard application == .chatGPT else { return }
-        let remaining = desktopBindings?.filter { !$0.key.hasPrefix(mouse ? "mouse." : "key.") }
-        desktopBindings = remaining?.isEmpty == true ? nil : remaining
+        activeDesktopBindings = activeDesktopBindings?.filter { !$0.key.hasPrefix(mouse ? "mouse." : "key.") }
+    }
+}
+
+// Rebuild registrations on a profile or meeting change even if the new
+// target has the same PID and uses the same physical buttons.
+struct DesktopTarget: Equatable {
+    let profile: ApplicationProfile
+    let pid: pid_t
+    let room: MeetTabIdentity?
+
+    static func resolve(prefs: Preferences, pid: pid_t, bundle: String?, ownPID: pid_t,
+        link: MeetLink, secure: Bool, editable: Bool) -> Self? {
+        guard prefs.enabled, prefs.activeDesktopBindings?.isEmpty == false,
+            pid > 0, pid != ownPID, !secure else { return nil }
+        switch prefs.application {
+        case .chatGPT:
+            guard prefs.permits(bundle) else { return nil }
+        case .googleMeet:
+            guard bundle == ChromeMeet.bundle, let current = link.current, current.stage != .unavailable,
+                current.identity.pid == pid, current.identity == link.bound,
+                current.identity.matches(link.bound) else { return nil }
+            return Self(profile: .googleMeet, pid: pid, room: current.identity)
+        case .voiceInput:
+            guard editable else { return nil }
+        }
+        return Self(profile: prefs.application, pid: pid, room: nil)
     }
 }
 
@@ -79,14 +152,14 @@ struct DesktopPlan: Equatable {
     init() {}
 
     init(prefs: Preferences, keymap: ChatKeymap, keyboardPresent: Bool, mousePresent: Bool) {
-        guard prefs.enabled, prefs.application == .chatGPT, prefs.desktopBindings?.isEmpty == false else { return }
+        guard prefs.enabled, prefs.activeDesktopBindings?.isEmpty == false else { return }
         if mousePresent {
             mouse = Set(DesktopTrigger.mouseButtons.filter { prefs.desktopAction(.mouse($0)) != .none })
         }
         if keyboardPresent {
             // Reserve every outgoing ChatGPT combination, including custom profile
             // shortcuts, so a generated keystroke can never trigger a second action.
-            let reserved = Set(PadAction.allCases.flatMap { action -> [UInt16] in
+            let reserved = Set((prefs.application == .chatGPT ? PadAction.allCases : []).flatMap { action -> [UInt16] in
                 [keymap, ChatKeymap()].compactMap { map in
                     guard let stroke = map.shortcut(action, prefs)?.stroke,
                         stroke.modifiers == [.maskControl, .maskAlternate] else { return nil }

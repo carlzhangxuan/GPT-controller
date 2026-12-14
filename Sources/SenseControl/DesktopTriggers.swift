@@ -202,3 +202,44 @@ private final class MouseButtonTap {
         DispatchQueue.main.async { [receive] in receive(trigger, down) }
     }
 }
+
+// General Input only registers bindings while an editable field is focused.
+// Observe the focused element, never text or key events. The periodic device
+// check also handles editors that do not support AX notifications.
+final class DesktopFocusObserver {
+    private var observer: AXObserver?
+    private var pid: pid_t?
+    private var changed: (() -> Void)?
+
+    func follow(_ target: pid_t?, changed: @escaping () -> Void) {
+        let next = target == getpid() ? nil : target
+        guard next != pid else { return }
+        stop()
+        guard let next else { return }
+        pid = next
+        var result: AXObserver?
+        let status = AXObserverCreate(next, { _, _, _, context in
+            guard let context else { return }
+            let owner = Unmanaged<DesktopFocusObserver>.fromOpaque(context).takeUnretainedValue()
+            owner.changed?()
+        }, &result)
+        guard status == .success, let result,
+            AXObserverAddNotification(result, AXUIElementCreateApplication(next),
+                kAXFocusedUIElementChangedNotification as CFString, Unmanaged.passUnretained(self).toOpaque()) == .success
+        else { return }
+        self.changed = changed
+        observer = result
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(result), .commonModes)
+    }
+
+    private func stop() {
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        changed = nil
+        pid = nil
+    }
+
+    deinit { stop() }
+}
