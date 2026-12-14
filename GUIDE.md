@@ -28,18 +28,31 @@ These shortcuts take priority over all app profiles, including imported mappings
 
 Choose **Off** to pause app shortcuts, temporary desktop button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
-In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** applies to every profile. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
+The **Overview** sidebar shows device connections and Accessibility status. To manage access, open **Global Settings → General → macOS permissions → Accessibility**. Use **Mapping** to search for a button, action or shortcut. **Global Settings** holds shared settings and the default speaker. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
 Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT, Google Meet and Apple Music use their own bindings, even if you have customized General Input.
 
+### Choose a speaker
+
+Open **Overview → Speaker** in any profile, including Apple Music. Choose an output on the right. The checkmark shows your saved preference. **In use** marks the device macOS is using now. The menu bar lets you change the current profile’s choice with the window closed.
+
+Use **Global Settings → Speaker** to choose the shared output. The initial **Mac Default** leaves your Mac output alone.
+
+- **Use Global Setting** inherits the shared choice.
+- **Mac Default** bypasses the shared choice for this profile.
+- A device such as **DualSense · USB** selects that output when you choose it and when the profile starts. The controller appears whenever macOS lists its USB output, regardless of headphone detection.
+
+Speaker changes the Mac output for **all apps following the system default**. Apps with their own output settings may keep using those. A manual switch in macOS takes priority until you reselect an output or switch profiles. **Mac Default**, **Off** and quitting restore the previous output only if it is still available and Sense Control still controls the route. If a saved output is unavailable, reconnect it and select it again. To try an output without changing the default, use [Sound → Test output](#check-your-microphone).
+
 ## Input devices
 
-In **Overview**, Apple Music shows the controller, keyboard and mouse. Other profiles also show the microphone and camera. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+In **Overview**, Apple Music shows the controller, keyboard, mouse and speaker. Other profiles also show **Sound** and **Camera**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
 
 - **Controller** keeps your DualSense controls, light bar and button mappings.
 - **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
 - **Mouse** supports middle click, Back and Forward. For mice using standard macOS events, set the side buttons to send Back and Forward in the vendor app if necessary.
-- **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
+- **Sound** lets you [test a microphone or headphones](#check-your-microphone) before making either one the Mac default.
+- **Speaker** sets the [preferred output](#choose-a-speaker) for this profile.
 - **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
 
 Keyboard and mouse bindings start at **System default** except in Apple Music. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
@@ -117,11 +130,14 @@ General Input uses the Mac default microphone and [Apple on-device recognition](
 
 ## Check your microphone
 
-**Overview → Microphone → Mac default input** shows the input selected in macOS. It updates when you switch devices. Choose **Sound** to open Sound settings. A particular app may have its own input selected. If macOS has no input, the Microphone row is dimmed.
+Open **Overview → Sound**. Pick an **Input** or **Output** to test it. Choosing a device or running a test leaves your Mac defaults alone. Click **Make default** to use the selected device in apps that follow macOS. Apps such as Meet can have their own device settings. Volume and mute affect the selected device across apps.
 
-Click **Test mic** and speak for a few seconds. The first test asks for microphone access for Sense control. The dots show the input level. **Sound detected** means the device delivered a sustained signal, which can include background noise. If the panel reports **No clear signal**, check mute and input volume. If access is off, use **Permissions** to review it in System Settings.
+With a DualSense connected over USB, look for these options when macOS exposes them.
 
-The test stops after five seconds. Choose **Stop** to end it earlier. Changing inputs, leaving Overview, hiding or closing the window, or starting controller dictation also stops a test. Test again after switching inputs. Checking a mic does not require a controller or ChatGPT.
+- **DualSense · USB microphone** — Click **Test mic** and speak for five seconds. Allow microphone access if prompted. The meter shows the input level. **Sound detected** means a sustained signal, including possible background noise. The app saves no audio.
+- **DualSense · USB headphones** — Plug headphones into the controller’s 3.5 mm jack. If the output is muted or at zero, unmute it or raise its volume gradually. Click **Test output** to hear a short tone on the left, then the right. **Tones sent** confirms playback was sent to the device. Listen to confirm both sides.
+
+Click **Stop** to end a test early. Disconnecting the selected device, leaving Sound or starting controller dictation also stops the test. The app never redirects an active test to a different device.
 
 ## Steer a queued message
 

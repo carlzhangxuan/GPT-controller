@@ -193,7 +193,8 @@ struct PanelView: View {
             Group {
                 switch service.tab {
                 case 2:
-                    GlobalSettings(service: service, devices: service.inputs, updates: updates, section: $settingsSection)
+                    GlobalSettings(service: service, devices: service.inputs, speakers: service.speakers,
+                        updates: updates, section: $settingsSection)
                 case _ where !prefs.enabled:
                     ContentUnavailableView {
                         Label("Sense Control is off", systemImage: "power")
@@ -209,7 +210,8 @@ struct PanelView: View {
                         refresh: service.refreshMeet)
                 default:
                     DeviceDashboard(service: service, devices: service.inputs, microphone: service.microphone,
-                        selected: $selectedInput, settings: openSettings, application: { applicationPicker },
+                        speakers: service.speakers, selected: $selectedInput, settings: openSettings,
+                        application: { applicationPicker },
                         controller: { overview }, mapping: { mapping })
                         .id(prefs.application)
                 }
@@ -403,8 +405,8 @@ struct PanelView: View {
                         HStack {
                             Label("Mac default input", systemImage: "mic").font(.headline)
                             Spacer()
-                            Button("Microphone") { selectedInput = .microphone }
-                                .disabled(service.microphone.input == nil)
+                            Button("Sound") { selectedInput = .microphone }
+                                .disabled(service.microphone.input == nil && service.speakers.devices.isEmpty)
                         }
                         Text(service.microphone.input?.name ?? "No microphone connected").foregroundStyle(.secondary)
                     }
@@ -748,7 +750,7 @@ struct PanelView: View {
                     "Use the controller with Chrome or Sense control in front. Keyboard and mouse mappings work only when the linked Meet tab is in front."
                 )
                 Text(
-                    "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the Mac default input separately."
+                    "Check mic uses Meet’s preview or opens its audio settings in a call. Test mic checks the input selected in Sound."
                 )
                 Text(joinHint)
                 Button("Edit Meet mapping") {

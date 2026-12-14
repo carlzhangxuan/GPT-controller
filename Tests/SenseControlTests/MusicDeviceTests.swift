@@ -5,21 +5,23 @@ final class MusicDeviceTests: XCTestCase {
     private let full = InputSnapshot(
         keyboards: [DesktopHID(id: "k", name: "Keyboard", transport: "USB", isReceiver: false)],
         mice: [DesktopHID(id: "m", name: "Mouse", transport: "USB", isReceiver: false)],
-        cameras: [CameraChoice(id: "cam", name: "Camera")])
+        cameras: [CameraChoice(id: "cam", name: "Camera")], audioOutputName: "USB DAC")
 
-    func testMusicRailShowsOnlyThreeControlsEvenWithAllDevicesConnected() {
+    func testMusicRailIncludesSpeakerButOmitsMicrophoneAndCamera() {
         let music = ApplicationProfile.appleMusic
-        XCTAssertEqual(music.inputKinds, [.controller, .keyboard, .mouse])
+        XCTAssertEqual(music.inputKinds, [.controller, .keyboard, .mouse, .speaker])
         let available = music.availableInputs(in: full, controller: true, microphone: true)
         XCTAssertEqual(available, music.inputKinds)
         XCTAssertEqual(InputKind.selection(.microphone, in: available), .controller)
         XCTAssertEqual(InputKind.selection(.camera, in: available), .controller)
         XCTAssertEqual(InputKind.selection(.mouse, in: available), .mouse)
+        XCTAssertEqual(InputKind.selection(.speaker, in: available), .speaker)
     }
 
     func testOnlyConnectedMusicControlsCanBecomeSelected() {
         var snapshot = full
         snapshot.keyboards = []
+        snapshot.audioOutputName = nil
         let music = ApplicationProfile.appleMusic
         let available = music.availableInputs(in: snapshot, controller: false, microphone: true)
         XCTAssertEqual(available, [.mouse])
@@ -31,10 +33,12 @@ final class MusicDeviceTests: XCTestCase {
     }
 
     func testOtherProfilesKeepTheirFullDeviceRail() {
+        var withoutAudio = full
+        withoutAudio.audioOutputName = nil
         for profile in [ApplicationProfile.chatGPT, .googleMeet, .voiceInput] {
             XCTAssertEqual(profile.inputKinds, InputKind.allCases)
             XCTAssertEqual(profile.availableInputs(in: full, controller: true, microphone: true), InputKind.allCases)
-            XCTAssertEqual(profile.availableInputs(in: full, controller: false, microphone: false),
+            XCTAssertEqual(profile.availableInputs(in: withoutAudio, controller: false, microphone: false),
                 [.keyboard, .mouse, .camera])
         }
     }

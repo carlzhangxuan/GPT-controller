@@ -54,16 +54,27 @@ protocol InputMeter: AnyObject {
 // shutdown. Only scalar levels cross into the UI. No file, playback or transcription.
 private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let queue = DispatchQueue(label: "SenseControl.microphone")
+    private let expectedDefaultUID: String?
+    private let lock = NSLock()
+    private var cancelled = false
+    private var stopped: Bool { lock.withLock { cancelled } }
     private var session: AVCaptureSession?
     private var report: ((MeterEvent) -> Void)?
     private var lastUpdate = 0.0
 
+    init(expectedDefaultUID: String?) {
+        self.expectedDefaultUID = expectedDefaultUID
+    }
+
     func start(_ uid: String, report: @escaping (MeterEvent) -> Void) {
         queue.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped else { return }
             self.report = { event in DispatchQueue.main.async { report(event) } }
-            guard MacInput.current()?.uid == uid,
-                let device = AVCaptureDevice(uniqueID: uid), device.hasMediaType(.audio),
+            // Bind the session to the selected device. Never follow a replacement
+            // default device if the selected microphone disappears.
+            guard MacInput.current()?.uid == self.expectedDefaultUID,
+                let device = AVCaptureDevice(uniqueID: uid), device.uniqueID == uid,
+                device.isConnected, device.hasMediaType(.audio), !self.stopped,
                 let input = try? AVCaptureDeviceInput(device: device)
             else { return self.end(.failed) }
 
@@ -71,12 +82,15 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
             guard session.canAddInput(input) else { return self.end(.failed) }
             session.addInput(input)
             let output = AVCaptureAudioDataOutput()
-            guard session.canAddOutput(output) else { return self.end(.failed) }
+            guard session.canAddOutput(output), device.isConnected,
+                MacInput.current()?.uid == self.expectedDefaultUID
+            else { return self.end(.failed) }
             output.setSampleBufferDelegate(self, queue: self.queue)
             session.addOutput(output)
             self.session = session
+            guard !self.stopped else { return self.end(nil) }
             session.startRunning()
-            guard session.isRunning else { return self.end(.failed) }
+            guard session.isRunning, !self.stopped else { return self.end(.failed) }
             self.report?(.started)
             self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self, let session = self.session else { return }
@@ -97,7 +111,11 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
         report?(.level(db))
     }
 
-    func stop() { queue.async { self.end(nil) } }
+    func stop() {
+        // Setup can still be running ahead of teardown on the serial queue.
+        lock.withLock { cancelled = true }
+        queue.async { self.end(nil) }
+    }
 
     private func end(_ event: MeterEvent?) {
         session?.stopRunning()
@@ -120,8 +138,10 @@ final class MicrophoneCheck: ObservableObject {
 
     private let route: () -> MacInput?
     private let request: (@escaping (Bool) -> Void) -> Void
-    private let makeMeter: () -> InputMeter
-    private var listener: AudioObjectPropertyListenerBlock?
+    private let makeMeter: (() -> InputMeter)?
+    private let available: (String) -> Bool
+    private var explicitUID: String?
+    private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private var meter: InputMeter?
     private var generation = 0
     private var consecutive = 0
@@ -130,30 +150,35 @@ final class MicrophoneCheck: ObservableObject {
     init(
         route: @escaping () -> MacInput? = MacInput.current,
         request: @escaping (@escaping (Bool) -> Void) -> Void = MicrophoneCheck.requestAccess,
-        makeMeter: @escaping () -> InputMeter = { LocalMeter() }
+        makeMeter: (() -> InputMeter)? = nil,
+        available: @escaping (String) -> Bool = { uid in InputDevice.available().contains { $0.uid == uid } }
     ) {
         self.route = route
         self.request = request
         self.makeMeter = makeMeter
+        self.available = available
         input = route()
     }
 
     func observe() {
-        guard listener == nil else { return }
-        var address = MacInput.defaultAddress
+        guard listeners.isEmpty else { return }
+        // A non-default USB mic can disappear without changing the default input.
+        var inventory = MacInput.defaultAddress
+        inventory.mSelector = kAudioHardwarePropertyDevices
         let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
-        if AudioObjectAddPropertyListenerBlock(
-            AudioObjectID(kAudioObjectSystemObject), &address, .main, changed) == noErr
-        {
-            listener = changed
+        for var address in [MacInput.defaultAddress, inventory] {
+            if AudioObjectAddPropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &address, .main, changed) == noErr
+            {
+                listeners.append((address, changed))
+            }
         }
         refresh()
     }
 
     deinit {
         meter?.stop()
-        if let listener {
-            var address = MacInput.defaultAddress
+        for (var address, listener) in listeners {
             AudioObjectRemovePropertyListenerBlock(
                 AudioObjectID(kAudioObjectSystemObject), &address, .main, listener)
         }
@@ -161,9 +186,12 @@ final class MicrophoneCheck: ObservableObject {
 
     func refresh() {
         let current = route()
-        guard current != input else { return }
-        reset(running && current != nil ? .changed : .idle)
-        input = current
+        if current != input {
+            reset(running && current != nil ? .changed : .idle)
+            input = current
+        } else if let explicitUID, !available(explicitUID) {
+            reset(.changed)
+        }
     }
 
     static func requestAccess(_ completion: @escaping (Bool) -> Void) {
@@ -181,20 +209,30 @@ final class MicrophoneCheck: ObservableObject {
     }
 
     func start() {
+        begin(selected: nil)
+    }
+
+    func start(selected: MacInput) {
+        begin(selected: selected)
+    }
+
+    private func begin(selected: MacInput?) {
+        guard !running else { return }
         let shown = input
         refresh()
-        guard !running, let input else { return }
-        guard input == shown else { return reset(.changed) }
+        guard let target = selected ?? input else { return }
+        guard input == shown, selected == nil || available(target.uid) else { return reset(.changed) }
         reset(.starting)
+        explicitUID = selected?.uid
         let token = generation
         request { [weak self] allowed in
-            guard let self else { return }
+            guard let self, token == self.generation else { return }
             self.refresh()
             guard token == self.generation else { return }
             guard allowed else { return self.reset(.denied) }
-            let meter = self.makeMeter()
+            let meter = self.makeMeter?() ?? LocalMeter(expectedDefaultUID: self.input?.uid)
             self.meter = meter
-            meter.start(input.uid) { [weak self] event in
+            meter.start(target.uid) { [weak self] event in
                 guard let self, self.generation == token else { return }
                 self.handle(event)
             }
@@ -223,8 +261,13 @@ final class MicrophoneCheck: ObservableObject {
         if running { reset(.idle) }
     }
 
+    func clearResult() {
+        if state != .idle { reset(.idle) }
+    }
+
     private func reset(_ next: State) {
         generation &+= 1
+        if next != .detected && next != .quiet { explicitUID = nil }
         meter?.stop()
         meter = nil
         consecutive = 0

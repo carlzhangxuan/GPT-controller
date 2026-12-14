@@ -5,16 +5,19 @@ enum InputKind: String, CaseIterable, Identifiable {
     case controller = "Controller"
     case keyboard = "Keyboard"
     case mouse = "Mouse"
-    case microphone = "Microphone"
+    case microphone = "Sound"
+    case speaker = "Speaker"
     case camera = "Camera"
 
     var id: String { rawValue }
+    var supportsMapping: Bool { self == .controller || self == .keyboard || self == .mouse }
     var symbol: String {
         switch self {
         case .controller: return "gamecontroller.fill"
         case .keyboard: return "keyboard.fill"
         case .mouse: return "computermouse.fill"
-        case .microphone: return "mic.fill"
+        case .microphone: return "waveform"
+        case .speaker: return "speaker.wave.2.fill"
         case .camera: return "video.fill"
         }
     }
@@ -30,6 +33,7 @@ struct InputSnapshot: Equatable {
     var mice: [DesktopHID] = []
     var cameras: [CameraChoice] = []
     var receivers = false
+    var audioOutputName: String?
 
     func available(controller: Bool, microphone: Bool) -> [InputKind] {
         InputKind.allCases.filter {
@@ -37,7 +41,8 @@ struct InputSnapshot: Equatable {
             case .controller: return controller
             case .keyboard: return !keyboards.isEmpty
             case .mouse: return mice.contains { !$0.isReceiver }
-            case .microphone: return microphone
+            case .microphone: return microphone || audioOutputName != nil
+            case .speaker: return audioOutputName != nil
             case .camera: return !cameras.isEmpty
             }
         }

@@ -2,7 +2,7 @@ import SwiftUI
 
 extension ApplicationProfile {
     var inputKinds: [InputKind] {
-        self == .appleMusic ? [.controller, .keyboard, .mouse] : InputKind.allCases
+        self == .appleMusic ? [.controller, .keyboard, .mouse, .speaker] : InputKind.allCases
     }
 
     func availableInputs(in snapshot: InputSnapshot, controller: Bool, microphone: Bool) -> [InputKind] {
@@ -17,6 +17,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
     @ObservedObject var service: Service
     @ObservedObject var devices: InputDevices
     @ObservedObject var microphone: MicrophoneCheck
+    @ObservedObject var speakers: SpeakerRouter
     @Binding var selected: InputKind?
     let settings: (SettingsSection) -> Void
     @ViewBuilder var application: () -> Application
@@ -24,7 +25,12 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
     @ViewBuilder var mapping: () -> Mapping
 
     @State private var cameraID = ""
-    private var snapshot: InputSnapshot { devices.current }
+    private var snapshot: InputSnapshot {
+        // Use the live route, so an output change never waits for the next HID scan.
+        var value = devices.current
+        value.audioOutputName = speakers.outputName
+        return value
+    }
     private var profile: ApplicationProfile { service.prefs.application }
     private var available: [InputKind] {
         profile.availableInputs(in: snapshot, controller: service.controller != nil, microphone: microphone.input != nil)
@@ -34,15 +40,15 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
         snapshot.cameras.first { $0.id == cameraID } ?? snapshot.cameras.first
     }
     private var isMapping: Bool { service.tab == 1 }
-    private var bindable: [InputKind] { available.filter { $0 != .camera && $0 != .microphone } }
+    private var bindable: [InputKind] { available.filter(\.supportsMapping) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 18) {
-            VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 9) {
                 application()
                 Divider()
                 HStack {
-                    Text("INPUT DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
+                    Text("DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
                     Spacer()
                     Text("\(available.count) of \(profile.inputKinds.count)").font(.callout).monospacedDigit()
                     Button { service.refreshInputs(force: true) } label: {
@@ -51,7 +57,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                     .buttonStyle(.plain).disabled(devices.refreshing)
                     .accessibilityLabel("Refresh devices").help("Check connected devices")
                 }.foregroundStyle(.secondary)
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     ForEach(profile.inputKinds) { kind in deviceButton(kind) }
                 }
                 Spacer(minLength: 0)
@@ -63,7 +69,8 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                     if service.access {
                         Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.connected)
                     } else {
-                        Button("Review access") { settings(.general) }.buttonStyle(.link)
+                        Label("Not allowed", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(.secondary)
                     }
                 }.font(.callout)
             }
@@ -108,9 +115,11 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
             }
         case .microphone:
             Card {
-                heading("Microphone", symbol: "mic.fill")
-                AudioDeviceControls(check: microphone, busy: service.phase != .idle)
+                heading("Microphone & Output", symbol: "waveform")
+                AudioDeviceControls(check: microphone, outputCheck: service.outputCheck, busy: service.phase != .idle)
             }
+        case .speaker:
+            SpeakerPage(router: speakers, profile: profile)
         case .camera:
             Card {
                 heading("Camera", symbol: "video.fill")
@@ -120,7 +129,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
             if devices.refreshing {
                 ProgressView("Checking devices…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView("No input devices", systemImage: "cable.connector",
+                ContentUnavailableView("No devices connected", systemImage: "cable.connector",
                     description: Text("Connect a device, then click Refresh devices."))
             }
         }
@@ -141,7 +150,8 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
             return name.replacingOccurrences(of: " Wireless Controller", with: "")
         case .keyboard: return PeripheralModel.connected(.azothExtreme, in: snapshot)?.name ?? name(snapshot.keyboards) ?? "Not connected"
         case .mouse: return PeripheralModel.connected(.mxMaster4, in: snapshot)?.name ?? name(snapshot.mice) ?? (snapshot.receivers ? "Receiver only" : "Not connected")
-        case .microphone: return microphone.input?.name ?? "No input"
+        case .microphone: return microphone.input?.name ?? snapshot.audioOutputName ?? "No audio device"
+        case .speaker: return snapshot.audioOutputName ?? "Not connected"
         case .camera: return camera?.name ?? "Not connected"
         }
     }
@@ -151,7 +161,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
         let active = (isMapping ? InputKind.selection(selected, in: bindable) : focus) == kind
         return Button {
             selected = kind
-            if !bindable.contains(kind) { service.tab = 0 }
+            if !kind.supportsMapping { service.tab = 0 }
         } label: {
             HStack(spacing: 11) {
                 Image(systemName: kind.symbol).font(.system(size: 18, weight: .medium))
@@ -166,7 +176,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                 Circle().fill(connected ? Color.connected : Color.secondary.opacity(0.36))
                     .frame(width: 7, height: 7)
             }
-            .padding(.horizontal, 10).frame(height: 65)
+            .padding(.horizontal, 10).frame(minHeight: 50, idealHeight: 65, maxHeight: 65)
             .background(active ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 11))
             .contentShape(Rectangle())
         }.disabled(!connected).buttonStyle(.plain)

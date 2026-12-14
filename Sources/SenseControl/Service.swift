@@ -17,7 +17,7 @@ final class Service: ObservableObject {
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
                 if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
-                microphone.cancel()
+                cancelSoundTests()
                 resetMeetLink()
                 rebuttal.clear()
                 editing = nil
@@ -25,11 +25,14 @@ final class Service: ObservableObject {
                 loadShortcuts()
             }
             if !prefs.enabled {
-                microphone.cancel()
+                cancelSoundTests()
                 if tab != 2 { tab = 0 }
                 status = ""
                 rebuttal.stop()
                 resetMeetLink()
+            }
+            if sessionActive && prefs.controlSelection != oldValue.controlSelection {
+                speakers.activate(prefs.controlSelection)
             }
             configureDesktop()
             refreshKeyboardLight()
@@ -75,6 +78,8 @@ final class Service: ObservableObject {
     private var desktopGeneration = 0
     @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
     let microphone: MicrophoneCheck
+    let outputCheck: OutputCheck
+    let speakers: SpeakerRouter
     private let voiceInput: VoiceInputSession
     var phaseTitle: String {
         if prefs.application == .voiceInput && phase != .idle { return status }
@@ -82,13 +87,16 @@ final class Service: ObservableObject {
     }
     private let savePreferences: (Preferences) -> Void
     init(
-        microphone: MicrophoneCheck = MicrophoneCheck(), preferences: Preferences = .load(),
+        microphone: MicrophoneCheck = MicrophoneCheck(), outputCheck: OutputCheck = OutputCheck(),
+        speakers: SpeakerRouter = SpeakerRouter(), preferences: Preferences = .load(),
         save: @escaping (Preferences) -> Void = { $0.save() },
         display: ControllerDisplay = ControllerDisplay(), voiceInput: VoiceInputSession = VoiceInputSession()
     ) {
         self.prefs = preferences
         self.savePreferences = save
         self.microphone = microphone
+        self.outputCheck = outputCheck
+        self.speakers = speakers
         self.display = display
         self.voiceInput = voiceInput
         voiceInput.notify = { [weak self] phase, message in
@@ -172,6 +180,8 @@ final class Service: ObservableObject {
             self?.configureDesktop()
             self?.refreshKeyboardLight()
         }
+        speakers.observe()
+        speakers.activate(prefs.controlSelection)
         microphone.observe()
         loadShortcuts()
         refresh()
@@ -289,7 +299,9 @@ final class Service: ObservableObject {
 
     func refreshInputs(force: Bool = false) {
         guard sessionActive else { return }
-        if force || (panelVisible && NSApp.isActive && tab <= 2) || desktopEnabled ||
+        let checkPanel = force || (panelVisible && NSApp.isActive && tab <= 2)
+        if checkPanel { speakers.refresh() }
+        if checkPanel || desktopEnabled ||
             (prefs.enabled && keyboardLight.effect != .device) {
             inputs.refresh(force: force)
         }
@@ -457,8 +469,13 @@ final class Service: ObservableObject {
         if !keepHeld { display.resetInput() }
         summon?.cancel()
     }
-    func suspendPanel() {
+    private func cancelSoundTests() {
         microphone.cancel()
+        outputCheck.cancel()
+    }
+
+    func suspendPanel() {
+        cancelSoundTests()
         rebuttal.stop()
         if prefs.application == .googleMeet {
             releaseMeetDevices()
@@ -476,6 +493,7 @@ final class Service: ObservableObject {
         configureDesktop()
         updateLight()
         suspendPanel()
+        speakers.activate(.off)
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
     }
@@ -559,7 +577,7 @@ final class Service: ObservableObject {
                 return
             }
             guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
-            if action == .talk { microphone.cancel() }
+            if action == .talk { cancelSoundTests() }
             voiceInput.press(source: key, action: action, language: prefs.voiceLanguage)
             return
         }
@@ -1336,7 +1354,7 @@ final class Service: ObservableObject {
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
         guard hasControlAccess() else { return }
         guard let token = gate.start(source: key) else { return }
-        microphone.cancel()
+        cancelSoundTests()
         draft = nil
         pointer.stop()
         phase = gate.phase

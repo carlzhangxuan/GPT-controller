@@ -2,7 +2,7 @@ import ControllerCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable {
-    case general = "General", controller = "Controller", keyboard = "Keyboard", mouse = "Mouse"
+    case general = "General", controller = "Controller", keyboard = "Keyboard", mouse = "Mouse", speaker = "Speaker"
 
     var symbol: String {
         switch self {
@@ -10,6 +10,7 @@ enum SettingsSection: String, CaseIterable {
         case .controller: return "gamecontroller"
         case .keyboard: return "keyboard"
         case .mouse: return "computermouse"
+        case .speaker: return InputKind.speaker.symbol
         }
     }
     var subtitle: String {
@@ -18,6 +19,7 @@ enum SettingsSection: String, CaseIterable {
         case .controller: return "Light bar and sticks"
         case .keyboard: return "Backlight and OLED"
         case .mouse: return "Buttons and scrolling"
+        case .speaker: return "Shared audio output"
         }
     }
 }
@@ -57,6 +59,7 @@ private struct DeviceSettings<Preview: View, Controls: View>: View {
 struct GlobalSettings: View {
     @ObservedObject var service: Service
     @ObservedObject var devices: InputDevices
+    @ObservedObject var speakers: SpeakerRouter
     let updates: AppUpdates
     @Binding var section: SettingsSection
 
@@ -68,6 +71,7 @@ struct GlobalSettings: View {
         case .controller: return service.controller != nil
         case .keyboard: return keyboard != nil
         case .mouse: return mouse != nil
+        case .speaker: return !speakers.devices.isEmpty || speakers.choice(for: nil) != .system
         }
     }
     private var active: SettingsSection { connected(section) ? section : .general }
@@ -116,6 +120,7 @@ struct GlobalSettings: View {
                     }
                 case .mouse:
                     if let mouse { mouseSettings(mouse) }
+                case .speaker: SpeakerPage(router: speakers, profile: nil)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
