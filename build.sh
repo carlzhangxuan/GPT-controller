@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+source Scripts/Signing.sh
+if [[ -z "${SENSE_SPARKLE_DIR:-}" ]]; then sense_configure_signing development; fi
 build=(swift build -c release)
 if [[ -n "${SENSE_SPARKLE_DIR:-}" ]]; then
   build+=(-Xswiftc -DSENSE_SPARKLE -Xswiftc -F -Xswiftc "$SENSE_SPARKLE_DIR"
@@ -30,6 +32,7 @@ fi
 if xattr -p com.apple.FinderInfo "$app" >/dev/null 2>&1; then
   xattr -d com.apple.FinderInfo "$app"
 fi
-codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --timestamp=none "$app"
+codesign --force "${sense_sign_args[@]}" --timestamp=none "$app"
 codesign --verify --strict "$app"
+sense_check_signing "$app"
 echo "Built $app"

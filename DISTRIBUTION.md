@@ -4,17 +4,36 @@ Sense control uses cross-app Accessibility to operate ChatGPT and Chrome. [Apple
 
 ## Install and update
 
-Download the ZIP or DMG from the project's [latest GitHub release](https://github.com/carlzhangxuan/GPT-controller/releases/latest). Quit any previous copy, extract the ZIP or open the DMG, and move **Sense control** to Applications. Keep one copy in a consistent location. The ZIP is ad hoc signed and has no Apple notarization. macOS may block it or request renewed Accessibility permission after an upgrade.
+Download the ZIP or DMG from the project's [latest GitHub release](https://github.com/carlzhangxuan/GPT-controller/releases/latest). Quit any previous copy, extract the ZIP or open the DMG, and move **Sense control** to Applications. Keep one copy in a consistent location. The GitHub ZIP uses local code signing and has no Apple notarization. macOS may block it or request renewed Accessibility permission after an upgrade.
 
 The update-enabled builds default to daily checks and background downloads with installation on quit. An arrow on the menu bar icon indicates a scheduled reminder. Review [Settings](GUIDE.md#updates-and-launch-at-login) to change these preferences. Local development builds from `./build.sh` provide a manual GitHub link.
 
+## Keep a consistent local app identity
+
+For repeated builds on one Mac, create one dedicated self-signed **Code Signing** identity in the login keychain. Keep the private key there. Export only the public certificate in DER format to
+
+```text
+~/Library/Application Support/com.carlzhangxuan.SenseControl/Signing/local.cer
+```
+
+With this directory present, `./build.sh` and both `local` and `github` packaging use that exact certificate and the login keychain. An invalid certificate, conflicting development override or missing private key stops the build. The GitHub ZIP includes the public certificate in the app signature. Rehearsals still use ad hoc signing. Notarized releases still require Developer ID. A checkout on an unconfigured machine retains the previous ad hoc default.
+
+Moving from an ad hoc build may require granting Accessibility once. Keep the same identity, bundle ID and install path across upgrades. A package signed elsewhere can break that continuity even if Sparkle verifies its download. Check the installed app’s Accessibility status after updating. For a local cross-build check, run
+
+```sh
+old='path/to/previous/Sense control.app'
+new='path/to/next/Sense control.app'
+requirement=$(codesign -d -r- "$old" 2>&1 | sed -n 's/^designated => //p')
+test -n "$requirement" && codesign --verify --deep --strict -R="$requirement" "$new"
+```
+
 ## Build a local update client
 
-Use `./Scripts/distribute.sh local` to build the current committed source with the production public key and GitHub feed. The result in `dist/local/<version>-<build>/` can receive updates. This mode does not request Keychain access, create a signed feed or publish a release. On an older Latest release without a feed, a manual check explains that signed updates are pending.
+Use `./Scripts/distribute.sh local` to build the current committed source with the production public key and GitHub feed. The result in `dist/local/<version>-<build>/` can receive updates. This mode does not use the Sparkle private key, create a signed feed or publish a release. On an older Latest release without a feed, a manual check explains that signed updates are pending.
 
 ## Package a GitHub ZIP with automatic updates
 
-Run `./Scripts/distribute.sh github` on the signing Mac from a clean checkout. The script tests and builds the committed source, embeds Sparkle and verifies the signed ZIP and feed. Only Sparkle’s feed generator needs the signing key in the macOS Keychain for `com.carlzhangxuan.SenseControl`. The verification step uses only `Assets/UpdatePublicKey.txt`. Keep the same key across releases. Never commit the private key.
+Run `./Scripts/distribute.sh github` on the signing Mac from a clean checkout. The script tests and builds the committed source, embeds Sparkle and verifies the signed ZIP and feed. Only Sparkle’s feed generator needs the separate update signing key in the macOS Keychain for `com.carlzhangxuan.SenseControl`. The verification step uses only `Assets/UpdatePublicKey.txt`. Keep the same key across releases. Never commit the private key.
 
 Publish the ZIP, `appcast.xml` and `SHA256SUMS.txt` from the same `dist/github/<version>-<build>/` directory. Increase both version fields for every release. The script does not upload files. The app checks [the signed feed on Latest](https://github.com/carlzhangxuan/GPT-controller/releases/latest/download/appcast.xml) and fetches the versioned ZIP referenced inside it. Every Latest release from 1.11.0 onward must include its signed feed. Missing or invalid signatures prevent updates. GitHub checks reveal ordinary network request information, such as the app version and IP address, to GitHub.
 
