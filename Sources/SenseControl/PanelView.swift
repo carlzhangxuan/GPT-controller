@@ -403,8 +403,8 @@ struct PanelView: View {
                         HStack {
                             Label("Mac default input", systemImage: "mic").font(.headline)
                             Spacer()
-                            Button("Microphone") { selectedInput = .microphone }
-                                .disabled(service.microphone.input == nil)
+                            Button("Sound") { selectedInput = .microphone }
+                                .disabled(service.microphone.input == nil && service.inputs.current.audioOutputName == nil)
                         }
                         Text(service.microphone.input?.name ?? "No microphone connected").foregroundStyle(.secondary)
                     }

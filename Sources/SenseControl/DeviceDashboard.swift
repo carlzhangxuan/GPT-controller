@@ -108,8 +108,8 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
             }
         case .microphone:
             Card {
-                heading("Microphone", symbol: "mic.fill")
-                AudioDeviceControls(check: microphone, busy: service.phase != .idle)
+                heading("Microphone & Output", symbol: "waveform")
+                AudioDeviceControls(check: microphone, outputCheck: service.outputCheck, busy: service.phase != .idle)
             }
         case .camera:
             Card {
@@ -141,7 +141,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
             return name.replacingOccurrences(of: " Wireless Controller", with: "")
         case .keyboard: return PeripheralModel.connected(.azothExtreme, in: snapshot)?.name ?? name(snapshot.keyboards) ?? "Not connected"
         case .mouse: return PeripheralModel.connected(.mxMaster4, in: snapshot)?.name ?? name(snapshot.mice) ?? (snapshot.receivers ? "Receiver only" : "Not connected")
-        case .microphone: return microphone.input?.name ?? "No input"
+        case .microphone: return microphone.input?.name ?? snapshot.audioOutputName ?? "No audio device"
         case .camera: return camera?.name ?? "Not connected"
         }
     }

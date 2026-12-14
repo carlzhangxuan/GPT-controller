@@ -5,33 +5,34 @@ import XCTest
 
 final class AudioDeviceControlsTests: XCTestCase {
     private let device = InputDevice(id: 9, uid: "one", name: "USB Mic")
-    private let current = MacInput(uid: "one", name: "USB Mic")
-    private let other = MacInput(uid: "two", name: "USB Mic")
+    private let current = InputDevice(id: 9, uid: "one", name: "USB Mic")
+    private let other = InputDevice(id: 10, uid: "two", name: "USB Mic")
 
     func testVolumeAndMuteStayOnOriginalInput() {
         for change in [InputDevice.Change.mute(true), .mute(false), .volume(0.6)] {
-            XCTAssertTrue(change.accepts(device, current: current, liveUID: "one"))
-            XCTAssertFalse(change.accepts(device, current: other, liveUID: "one"))
-            XCTAssertFalse(change.accepts(device, current: nil, liveUID: "one"))
-            XCTAssertFalse(change.accepts(device, current: current, liveUID: "two"))
-            XCTAssertFalse(change.accepts(device, current: current, liveUID: nil))
+            XCTAssertTrue(change.accepts(device, selected: current, liveUID: "one"))
+            XCTAssertFalse(change.accepts(device, selected: other, liveUID: "one"))
+            XCTAssertFalse(change.accepts(device, selected: nil, liveUID: "one"))
+            XCTAssertFalse(change.accepts(device, selected: current, liveUID: "two"))
+            XCTAssertFalse(change.accepts(device, selected: current, liveUID: nil))
         }
     }
 
     func testSelectionRequiresTheSameLiveDeviceEvenIfNameMatches() {
         let select = InputDevice.Change.select
-        XCTAssertTrue(select.accepts(device, current: other, liveUID: "one"))
-        XCTAssertTrue(select.accepts(device, current: nil, liveUID: "one"))
-        XCTAssertFalse(select.accepts(device, current: other, liveUID: nil))
-        XCTAssertFalse(select.accepts(device, current: other, liveUID: "two"))
+        XCTAssertTrue(select.accepts(device, selected: current, liveUID: "one"))
+        XCTAssertFalse(select.accepts(device, selected: other, liveUID: "one"))
+        XCTAssertFalse(select.accepts(device, selected: nil, liveUID: "one"))
+        XCTAssertFalse(select.accepts(device, selected: current, liveUID: nil))
+        XCTAssertFalse(select.accepts(device, selected: current, liveUID: "two"))
     }
 
     func testVolumeRejectsOutOfRangeAndNonfiniteValues() {
         for value: Float32 in [-1, 1.1, .nan, .infinity, -.infinity] {
-            XCTAssertFalse(InputDevice.Change.volume(value).accepts(device, current: current, liveUID: "one"))
+            XCTAssertFalse(InputDevice.Change.volume(value).accepts(device, selected: current, liveUID: "one"))
         }
         for value: Float32 in [0, 1] {
-            XCTAssertTrue(InputDevice.Change.volume(value).accepts(device, current: current, liveUID: "one"))
+            XCTAssertTrue(InputDevice.Change.volume(value).accepts(device, selected: current, liveUID: "one"))
         }
     }
 

@@ -34,12 +34,12 @@ Each profile keeps its own controller, keyboard and mouse mappings. General Inpu
 
 ## Input devices
 
-In **Overview**, Apple Music shows the controller, keyboard and mouse. Other profiles also show the microphone and camera. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+In **Overview**, Apple Music shows the controller, keyboard and mouse. Other profiles also show **Sound** and **Camera**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
 
 - **Controller** keeps your DualSense controls, light bar and button mappings.
 - **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
 - **Mouse** supports middle click, Back and Forward. For mice using standard macOS events, set the side buttons to send Back and Forward in the vendor app if necessary.
-- **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
+- **Sound** lets you [test a microphone or headphones](#check-your-microphone) before making either one the Mac default.
 - **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
 
 Keyboard and mouse bindings start at **System default** except in Apple Music. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
@@ -117,11 +117,14 @@ General Input uses the Mac default microphone and [Apple on-device recognition](
 
 ## Check your microphone
 
-**Overview → Microphone → Mac default input** shows the input selected in macOS. It updates when you switch devices. Choose **Sound** to open Sound settings. A particular app may have its own input selected. If macOS has no input, the Microphone row is dimmed.
+Open **Overview → Sound**. Pick an **Input** or **Output** to test it. Choosing a device or running a test leaves your Mac defaults alone. Click **Make default** to use the selected device in apps that follow macOS. Apps such as Meet can have their own device settings. Volume and mute affect the selected device across apps.
 
-Click **Test mic** and speak for a few seconds. The first test asks for microphone access for Sense control. The dots show the input level. **Sound detected** means the device delivered a sustained signal, which can include background noise. If the panel reports **No clear signal**, check mute and input volume. If access is off, use **Permissions** to review it in System Settings.
+With a DualSense connected over USB, look for these options when macOS exposes them.
 
-The test stops after five seconds. Choose **Stop** to end it earlier. Changing inputs, leaving Overview, hiding or closing the window, or starting controller dictation also stops a test. Test again after switching inputs. Checking a mic does not require a controller or ChatGPT.
+- **DualSense · USB microphone** — Click **Test mic** and speak for five seconds. Allow microphone access if prompted. The meter shows the input level. **Sound detected** means a sustained signal, including possible background noise. The app saves no audio.
+- **DualSense · USB headphones** — Plug headphones into the controller’s 3.5 mm jack. If the output is muted or at zero, unmute it or raise its volume gradually. Click **Test output** to hear a short tone on the left, then the right. **Tones sent** confirms playback was sent to the device. Listen to confirm both sides.
+
+Click **Stop** to end a test early. Disconnecting the selected device, leaving Sound or starting controller dictation also stops the test. The app never redirects an active test to a different device.
 
 ## Steer a queued message
 
