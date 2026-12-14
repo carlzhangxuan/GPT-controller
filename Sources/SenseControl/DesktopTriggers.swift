@@ -37,7 +37,8 @@ final class DesktopTriggers {
 
     // Called on main only while the mapped application is in front.
     func configure(
-        keys: Set<UInt16>, mouse: Set<Int>, receive: @escaping (DesktopTrigger, Bool) -> Void
+        keys: Set<UInt16>, mouse: Set<Int>, modifiers: [UInt16: CGEventFlags] = [:],
+        receive: @escaping (DesktopTrigger, Bool) -> Void
     ) -> Set<DesktopTrigger> {
         precondition(Thread.isMainThread)
         stop()
@@ -46,11 +47,13 @@ final class DesktopTriggers {
         self.receive = receive
         if !keys.isEmpty, installHandler() {
             for code in keys where code < 128 {
+                let flags = modifiers[code] ?? GeneralHotkey.defaultFlags
+                guard let carbon = GeneralHotkey.carbon(flags, for: code) else { continue }
                 nextID &+= 1
                 let id = EventHotKeyID(signature: Self.signature, id: nextID)
                 var ref: EventHotKeyRef?
                 guard RegisterEventHotKey(
-                    UInt32(code), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(),
+                    UInt32(code), carbon, id, GetApplicationEventTarget(),
                     OptionBits(kEventHotKeyExclusive), &ref
                 ) == noErr, let ref else { continue }
                 self.keys[nextID] = code
@@ -203,7 +206,7 @@ private final class MouseButtonTap {
     }
 }
 
-// General Input needs an editable field. Music releases its bindings during text entry.
+// General Input restricts dictation and typing to editable fields. Music releases its bindings during text entry.
 // Observe the focused element, never text or key events. The periodic device
 // check also handles editors that do not support AX notifications.
 final class DesktopFocusObserver {

@@ -26,8 +26,9 @@ extension DesktopTrigger {
         .undo, .redo, .copy, .paste, .selectAll, .delete, .left, .right, .up, .down, .home, .end]
     static let mouseButtons = [2, 3, 4]
     static let boltButtons = [5, 6]
-    static let keyCodes: [UInt16] = Shortcut.names.keys.sorted {
-        let lhs = Shortcut.names[$0]!, rhs = Shortcut.names[$1]!
+    static let keyCodes = generalKeyCodes.filter { Shortcut.names[$0] != nil }
+    static let generalKeyCodes: [UInt16] = Shortcut.generalNames.keys.sorted {
+        let lhs = Shortcut.generalNames[$0]!, rhs = Shortcut.generalNames[$1]!
         func group(_ name: String) -> Int {
             if name.count == 1 && name.first?.isLetter == true { return 0 }
             if name.first?.isNumber == true { return 1 }
@@ -40,13 +41,13 @@ extension DesktopTrigger {
     var supported: Bool {
         switch self {
         case .mouse(let button): return Self.mouseButtons.contains(button) || Self.boltButtons.contains(button)
-        case .key(let code): return Shortcut.names[code] != nil
+        case .key(let code): return Shortcut.generalNames[code] != nil
         }
     }
 
     var title: String {
         switch self {
-        case .key(let code): return "⌃⌥" + (Shortcut.names[code] ?? "—")
+        case .key(let code): return "⌃⌥" + (Shortcut.generalNames[code] ?? "—")
         case .mouse(let number):
             switch number {
             case 2: return "Middle click"
@@ -125,6 +126,7 @@ extension Preferences {
     }
 
     func desktopAction(_ input: DesktopTrigger) -> PadAction {
+        if generalAction(for: .desktop(input)) != nil { return .generalAction }
         guard input.supported, let action = activeDesktopBindings?[input.id],
             application.desktopActions.contains(action) else { return .none }
         return action
@@ -132,6 +134,7 @@ extension Preferences {
 
     mutating func assign(_ action: PadAction, to input: DesktopTrigger) {
         guard input.supported, application.desktopActions.contains(action) else { return }
+        if application == .voiceInput { clearGeneral(.desktop(input)) }
         var map = activeDesktopBindings ?? [:]
         map[input.id] = action == .none ? nil : action
         activeDesktopBindings = map
@@ -139,6 +142,10 @@ extension Preferences {
 
     mutating func restoreDesktop(mouse: Bool) {
         let prefix = mouse ? "mouse." : "key."
+        if application == .voiceInput {
+            clearGeneral(prefix: prefix)
+            if !mouse { generalHotkeys = nil }
+        }
         var map = activeDesktopBindings?.filter { !$0.key.hasPrefix(prefix) } ?? [:]
         if application == .appleMusic {
             for (id, action) in Self.musicDesktopDefaults where id.hasPrefix(prefix) { map[id] = action }
@@ -153,10 +160,11 @@ struct DesktopTarget: Equatable {
     let profile: ApplicationProfile
     let pid: pid_t
     let room: MeetTabIdentity?
+    var generalOnly = false
 
     static func resolve(prefs: Preferences, pid: pid_t, bundle: String?, ownPID: pid_t,
         link: MeetLink, secure: Bool, editable: Bool) -> Self? {
-        guard prefs.enabled, prefs.activeDesktopBindings?.isEmpty == false,
+        guard prefs.enabled, prefs.hasDesktopInputs,
             pid > 0, pid != ownPID, !secure else { return nil }
         switch prefs.application {
         case .chatGPT:
@@ -167,7 +175,8 @@ struct DesktopTarget: Equatable {
                 current.identity.matches(link.bound) else { return nil }
             return Self(profile: .googleMeet, pid: pid, room: current.identity)
         case .voiceInput:
-            guard editable else { return nil }
+            guard editable || prefs.hasGeneralDesktop else { return nil }
+            return Self(profile: .voiceInput, pid: pid, room: nil, generalOnly: !editable)
         case .appleMusic:
             guard bundle == AppleMusic.bundle, !editable else { return nil }
         }
@@ -177,6 +186,7 @@ struct DesktopTarget: Equatable {
 
 struct DesktopPlan: Equatable {
     var keys = Set<UInt16>()
+    var modifiers: [UInt16: CGEventFlags] = [:]
     var mouse = Set<Int>()
     var direct = Set<Int>()
     var master: DesktopHID?
@@ -185,11 +195,15 @@ struct DesktopPlan: Equatable {
 
     init() {}
 
-    init(prefs: Preferences, keymap: ChatKeymap, keyboardPresent: Bool, mousePresent: Bool, mice: [DesktopHID] = []) {
-        guard prefs.enabled, prefs.activeDesktopBindings?.isEmpty == false else { return }
+    init(prefs: Preferences, keymap: ChatKeymap, keyboardPresent: Bool, mousePresent: Bool, mice: [DesktopHID] = [], generalOnly: Bool = false) {
+        guard prefs.enabled, prefs.hasDesktopInputs else { return }
+        func mapped(_ trigger: DesktopTrigger) -> Bool {
+            let action = prefs.desktopAction(trigger)
+            return generalOnly ? action == .generalAction : action != .none
+        }
         if mousePresent {
-            mouse = Set(DesktopTrigger.mouseButtons.filter { prefs.desktopAction(.mouse($0)) != .none })
-            let extra = DesktopTrigger.boltButtons.filter { prefs.desktopAction(.mouse($0)) != .none }
+            mouse = Set(DesktopTrigger.mouseButtons.filter { mapped(.mouse($0)) })
+            let extra = DesktopTrigger.boltButtons.filter { mapped(.mouse($0)) }
             let candidates = mice.filter { MasterSlot($0) != nil }
             // Back/Forward can be delivered as Bolt notifications instead of
             // standard mouse events. Only switch sources for a single mouse.
@@ -208,10 +222,14 @@ struct DesktopPlan: Equatable {
                         stroke.modifiers == [.maskControl, .maskAlternate] else { return nil }
                     return stroke.code
                 }
-            })
-            for code in DesktopTrigger.keyCodes where prefs.desktopAction(.key(code)) != .none {
+            }).union(prefs.generalOutputs)
+            let codes = prefs.application == .voiceInput ? DesktopTrigger.generalKeyCodes : DesktopTrigger.keyCodes
+            for code in codes where mapped(.key(code)) {
                 if reserved.contains(code) { conflicts.insert(.key(code)) }
-                else { keys.insert(code) }
+                else {
+                    keys.insert(code)
+                    if prefs.application == .voiceInput { modifiers[code] = prefs.generalModifiers(code) }
+                }
             }
         }
     }

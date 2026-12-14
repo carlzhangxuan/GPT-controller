@@ -76,11 +76,20 @@ struct KeyboardOverview: View {
         }
     }
 
+    private var presets: [GeneralPreset] {
+        guard profile == .voiceInput else { return [] }
+        return GeneralPreset.allCases.filter { preset in
+            query.isEmpty || GeneralAction.preset(preset).searchTerms.contains {
+                $0.localizedCaseInsensitiveContains(query)
+            }
+        }
+    }
+
     private var hint: String {
         switch profile {
         case .chatGPT: return "These shortcuts are sent to ChatGPT. Use Map keys to add your own keyboard controls."
         case .googleMeet: return "Meet uses these controls in Chrome. Use Map keys to add shortcuts for the linked tab."
-        case .voiceInput: return "These actions work in the focused text field or terminal. Use Map keys to add shortcuts."
+        case .voiceInput: return "Use Map keys for system actions, custom shortcuts, sequences, apps and scripts."
         case .appleMusic: return "Use your mapped keys or the native shortcuts on the right while Music is in front."
         }
     }
@@ -119,7 +128,19 @@ struct KeyboardOverview: View {
                         }.padding(.horizontal, 6).frame(height: 37)
                         Divider()
                     }
-                    if matches.isEmpty { Text("No matching shortcuts").foregroundStyle(.secondary).padding() }
+                    ForEach(presets) { preset in
+                        HStack {
+                            Text(preset.title)
+                            Spacer()
+                            Text(preset.category.rawValue).font(.callout).foregroundStyle(.secondary)
+                            Text(preset.shortcut.title).font(.body.weight(.medium))
+                                .frame(width: 126, alignment: .trailing)
+                        }.padding(.horizontal, 6).frame(height: 37)
+                        Divider()
+                    }
+                    if matches.isEmpty && presets.isEmpty {
+                        Text("No matching shortcuts").foregroundStyle(.secondary).padding()
+                    }
                 }
             }
         }
@@ -139,6 +160,7 @@ struct DesktopBindingsView: View {
     var keyboards: [DesktopHID] = []
     @State private var query = ""
     @State private var assignedOnly = false
+    @State private var functionKeysOnly = false
     private var profile: ApplicationProfile { service.prefs.application }
     private var scopeHint: String {
         let devices = mouse ? "mice" : "keyboards"
@@ -148,7 +170,7 @@ struct DesktopBindingsView: View {
         case .googleMeet:
             return "All \(devices) use these mappings only when Chrome is active and the linked Meet tab is selected."
         case .voiceInput:
-            return "These mappings work in focused text fields and terminals on all \(devices). Check commands before pressing Return."
+            return "Shortcuts, apps and scripts work across apps. Dictation, Return and arrows need a text field or terminal."
         case .appleMusic:
             return "These mappings apply to all \(devices) while Music is in front. Text fields keep their usual controls."
         }
@@ -162,10 +184,18 @@ struct DesktopBindingsView: View {
             let direct = mice.filter { MasterSlot($0) != nil }.count == 1
             return (DesktopTrigger.mouseButtons + (direct ? DesktopTrigger.boltButtons : [])).map(DesktopTrigger.mouse)
         }
-        let keys = DesktopTrigger.keyCodes.map(DesktopTrigger.key).filter { trigger in
+        let codes = profile == .voiceInput ? DesktopTrigger.generalKeyCodes : DesktopTrigger.keyCodes
+        let keys = codes.map(DesktopTrigger.key).filter { trigger in
             let action = service.prefs.desktopAction(trigger)
             if assignedOnly && action == .none { return false }
-            return query.isEmpty || [trigger.title, profile.actionTitle(action), action.name,
+            if profile == .voiceInput && functionKeysOnly, case .key(let code) = trigger,
+                !GeneralHotkey.choices(for: code).contains([]) { return false }
+            if !query.isEmpty, profile == .voiceInput {
+                let terms = [service.prefs.generalInputName(.desktop(trigger))]
+                    + (service.prefs.generalAction(for: .desktop(trigger))?.searchTerms ?? [])
+                if terms.contains(where: { $0.localizedCaseInsensitiveContains(query) }) { return true }
+            }
+            return query.isEmpty || [service.prefs.generalInputName(.desktop(trigger)), profile.actionTitle(action), action.name,
                 action == .talk ? "voice" : "", action == .none ? "system default" : "",
                 action.musicShortcut?.title ?? "", action.musicShortcut?.text ?? ""]
                 .contains { $0.localizedCaseInsensitiveContains(query) }
@@ -187,6 +217,7 @@ struct DesktopBindingsView: View {
                 } else if mouse, let options = logiOptions, !mice.contains(where: { PeripheralModel.match($0, kind: .mouse) == .mxMaster4 }) {
                     Button("Open Logi Options+") { NSWorkspace.shared.open(options) }
                 }
+                if profile == .voiceInput { GeneralTestButton(service: service) }
                 Button("Restore defaults") { service.prefs.restoreDesktop(mouse: mouse) }
             }
             if mouse {
@@ -205,6 +236,7 @@ struct DesktopBindingsView: View {
             if !mouse {
                 HStack(spacing: 18) {
                     DeviceSearch(query: $query, placeholder: "Search keys or actions")
+                    if profile == .voiceInput { Toggle("Function keys", isOn: $functionKeysOnly).fixedSize() }
                     Toggle("Assigned only", isOn: $assignedOnly).fixedSize()
                 }
             }
@@ -230,6 +262,9 @@ struct DesktopBindingsView: View {
             if mouse, logiOptions != nil {
                 Text("Middle, Back and Forward use macOS events. Haptic Sense and Gesture require an available Logi Bolt connection.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if !mouse && profile == .voiceInput {
+                Text("Choose modifiers on the left and an action on the right. F1–F20 also support Key only. Your Mac may require Fn.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(mouse ? "Side buttons must send standard Back and Forward clicks."
                     : "Hold Control and Option with a mapped key. Typing without those modifiers stays unchanged.")
@@ -247,16 +282,25 @@ struct DesktopBindingsView: View {
 
     private func row(_ trigger: DesktopTrigger) -> some View {
         let action = service.prefs.desktopAction(trigger)
-        let conflict = service.unavailableTriggers.contains(trigger)
+        let conflict = service.unavailableTriggers.contains(trigger) || {
+            if case .key(let code) = trigger { return service.prefs.generalOutputs.contains(code) }
+            return false
+        }()
         return VStack(spacing: 0) {
             HStack {
-                Text(trigger.title).font(.system(size: 13, weight: .medium))
+                if profile == .voiceInput, case .key(let code) = trigger {
+                    GeneralModifierPicker(service: service, code: code)
+                    Text(Shortcut.generalNames[code] ?? "").font(.system(size: 13, weight: .medium))
+                } else {
+                    Text(trigger.title).font(.system(size: 13, weight: .medium))
+                }
                 Spacer()
                 if action != .none {
                     if conflict {
                         Label("Unavailable", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
                     } else {
-                        Text(gesture(action)).foregroundStyle(.secondary)
+                        Text(profile == .voiceInput ? service.prefs.generalDetail(for: .desktop(trigger)) : gesture(action))
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     }
                 }
                 DesktopActionPicker(service: service, trigger: trigger)

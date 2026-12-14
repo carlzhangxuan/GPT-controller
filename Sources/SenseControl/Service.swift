@@ -10,7 +10,8 @@ final class Service: ObservableObject {
             guard prefs != oldValue else { return }
             savePreferences(prefs)
             if prefs.globalShortcuts != oldValue.globalShortcuts { reserveShortcuts() }
-            if prefs.application != oldValue.application || prefs.activeDesktopBindings != oldValue.activeDesktopBindings {
+            if prefs.application != oldValue.application || prefs.activeDesktopBindings != oldValue.activeDesktopBindings
+                || prefs.generalBindings != oldValue.generalBindings || prefs.generalHotkeys != oldValue.generalHotkeys {
                 unavailableTriggers = []
                 desktopBindingsChanged = true
             }
@@ -21,6 +22,8 @@ final class Service: ObservableObject {
                 resetMeetLink()
                 rebuttal.clear()
                 editing = nil
+                generalEditor = nil
+                testingGeneral = false
                 status = ""
                 loadShortcuts()
             }
@@ -66,6 +69,22 @@ final class Service: ObservableObject {
     private var refreshTimer: Timer?
     private var lightMicrophone: Bool?
     @Published var editing: PadAction?
+    @Published var generalEditor: ChatInput? {
+        didSet {
+            if generalEditor != nil { generalExecution.cancel() }
+            configureDesktop()
+        }
+    }
+    @Published var generalTest: GeneralTestEvent?
+    @Published var testingGeneral = false {
+        didSet {
+            guard oldValue != testingGeneral else { return }
+            resetInput(keepHeld: true)
+            generalTest = nil
+            configureDesktop()
+        }
+    }
+    private let generalExecution = GeneralExecution()
     let inputs = InputDevices()
     private let triggers = DesktopTriggers()
     private let masterButtons = MasterButtons()
@@ -118,7 +137,7 @@ final class Service: ObservableObject {
     var updateWheel: (ProfileWheelInput) -> Void = { _ in }
     private var wheel = ProfileWheelInput()
     var canSelectProfile: Bool {
-        editing == nil && NSApp?.modalWindow == nil && panel?.attachedSheet == nil
+        editing == nil && generalEditor == nil && !testingGeneral && NSApp?.modalWindow == nil && panel?.attachedSheet == nil
     }
     private let hub = ControllerHub()
     private let pointer = Pointer()
@@ -200,6 +219,7 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                self.generalExecution.focusChanged()
                 if self.voiceInput.phase != .idle { self.voiceInput.focusLost() }
                 self.configureDesktop()
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
@@ -270,7 +290,7 @@ final class Service: ObservableObject {
         // binding still needs device discovery and a verified Meet target.
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             guard let self, self.sessionActive else { return }
-            if NSApp.isActive || self.prefs.activeDesktopBindings != nil { self.refresh() }
+            if NSApp.isActive || self.prefs.hasDesktopInputs { self.refresh() }
             self.refreshInputs()
             self.refreshMeet()
             if self.panelVisible {
@@ -313,14 +333,22 @@ final class Service: ObservableObject {
     }
 
     private var desktopEnabled: Bool {
-        sessionActive && access && prefs.enabled && editing == nil && prefs.activeDesktopBindings?.isEmpty == false
+        sessionActive && access && prefs.enabled && editing == nil && generalEditor == nil
+            && prefs.hasDesktopInputs
     }
 
     private var currentDesktopTarget: DesktopTarget? {
         guard desktopEnabled, let app = NSWorkspace.shared.frontmostApplication, app.isActive else { return nil }
+        if testingGeneral {
+            guard prefs.application == .voiceInput, app.processIdentifier == getpid(), !IsSecureEventInputEnabled()
+            else { return nil }
+            return DesktopTarget(profile: .voiceInput, pid: getpid(), room: nil)
+        }
         let editable: Bool
         switch prefs.application {
-        case .voiceInput: editable = VoiceDestination.focused()?.isCurrent() == true
+        case .voiceInput:
+            guard GeneralDestination.accepts(app) else { return nil }
+            editable = VoiceDestination.focused()?.isCurrent() == true
         case .appleMusic:
             guard AppleMusic.acceptsPlayback(in: app) else { return nil }
             editable = false
@@ -343,7 +371,7 @@ final class Service: ObservableObject {
         let target = currentDesktopTarget
         let next = target == nil ? DesktopPlan() : DesktopPlan(prefs: prefs, keymap: keymap,
             keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty,
-            mice: inputs.current.mice)
+            mice: inputs.current.mice, generalOnly: target?.generalOnly == true)
         guard desktopBindingsChanged || desktopTarget != target || desktopPlan != next else { return }
         desktopBindingsChanged = false
         desktopGeneration &+= 1
@@ -368,6 +396,10 @@ final class Service: ObservableObject {
                 self.configureDesktop()
                 return
             }
+            if self.testingGeneral {
+                if down { self.previewGeneral(.desktop(input)) }
+                return
+            }
             if down {
                 let action = self.prefs.desktopAction(input)
                 guard action != .none, self.desktopHeld[input] == nil else { return }
@@ -377,7 +409,7 @@ final class Service: ObservableObject {
                 self.route(.desktop(input), action: action, down: false)
             }
         }
-        let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
+        let failures = triggers.configure(keys: next.keys, mouse: next.mouse, modifiers: next.modifiers) { [weak self] input, down in
             if case .mouse(let number) = input, self?.boltActive.contains(number) == true { return }
             receive(input, down)
         }
@@ -451,6 +483,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        generalExecution.cancel()
         voiceInput.cancel()
         releaseMeetDevices()
         endModels()
@@ -525,12 +558,17 @@ final class Service: ObservableObject {
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
 
+        if testingGeneral || generalEditor != nil {
+            if testingGeneral && down { previewGeneral(.pad(key)) }
+            return
+        }
         // These two shortcuts belong to the resident app and also work in Off.
         switch wheel.button(key, down: down, shortcuts: prefs.globalShortcuts, canSwitch: canSelectProfile) {
         case .passThrough:
             if prefs.enabled { route(.pad(key), action: action, down: down) }
         case .consumed: break
         case .arm(let id):
+            generalExecution.focusChanged()
             pointer.stop()
             pointerKey = nil
             pointer.left = Stick()
@@ -580,7 +618,19 @@ final class Service: ObservableObject {
                 if action == .talk { voiceInput.release(source: key) }
                 return
             }
-            guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
+            guard prefs.enabled, editing == nil, !testingGeneral, generalEditor == nil,
+                action != .none, hasControlAccess() else { return }
+            if action == .generalAction {
+                guard sessionActive, phase == .idle, let mapped = prefs.generalAction(for: key) else { return }
+                guard let destination = GeneralDestination.focused() else {
+                    status = "Switch to another app or use Test mappings."
+                    return
+                }
+                status = mapped.title
+                generalExecution.perform(mapped, in: destination) { [weak self] message in self?.report(message) }
+                return
+            }
+            guard !generalExecution.running else { status = "Finish the current action first."; return }
             if action == .talk { cancelSoundTests() }
             voiceInput.press(source: key, action: action, language: prefs.voiceLanguage)
             return

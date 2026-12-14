@@ -17,7 +17,7 @@ enum ApplicationProfile: String, Codable, CaseIterable, Identifiable {
     var actions: [PadAction] { PadAction.allCases.filter(accepts) }
     func accepts(_ action: PadAction) -> Bool {
         switch self {
-        case .chatGPT: return !action.isMeet && !action.isMusic
+        case .chatGPT: return action != .generalAction && !action.isMeet && !action.isMusic
         case .googleMeet: return action == .none || action.isMeet
         case .voiceInput: return action == .none || action == .talk || action == .send || action.isArrow
         case .appleMusic: return action == .none || action.isMusic
@@ -119,7 +119,10 @@ extension ButtonMapping {
 
     fileprivate func encoded(using prefs: Preferences) throws -> Data {
         var result = self
-        for key in PadKey.allCases { result.buttons[key.rawValue] = prefs[key] }
+        for key in PadKey.allCases {
+            let action = prefs[key]
+            result.buttons[key.rawValue] = action == .generalAction ? PadAction.none : action
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(result)

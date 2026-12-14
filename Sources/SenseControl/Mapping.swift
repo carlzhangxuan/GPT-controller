@@ -2,6 +2,8 @@ import ControllerCore
 import Foundation
 
 enum PadAction: String, Codable, CaseIterable, Identifiable {
+    // Runtime marker for per-input local actions. Never a portable profile action.
+    case generalAction
     case none, talk, send, steer, cancel, lineBreak, delete, undo, redo, pointer, click, open
     case up, down, left, right, selectAll, copy, paste, home, end, newChat
     case meetMic, meetHoldMic, meetCamera, meetHoldCamera, meetCheck, meetJoin
@@ -28,6 +30,7 @@ enum PadAction: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var name: String {
         switch self {
+        case .generalAction: return "Custom action"
         case .none: return "Unassigned"
         case .talk: return "Hold to dictate"
         case .send: return "Send"
@@ -93,6 +96,8 @@ struct Preferences: Equatable, Codable {
     var importedMeet: MeetMapping?
     var meetBindings: [String: PadAction]?
     var importedVoice: VoiceInputMapping?
+    var generalHotkeys: [String: UInt64]?
+    var generalBindings: [String: GeneralAction]?
     var voiceBindings: [String: PadAction]?
     var importedMusic: MusicMapping?
     var musicBindings: [String: PadAction]?
@@ -150,6 +155,7 @@ struct Preferences: Equatable, Codable {
             case .googleMeet:
                 action = meetBindings?[key.rawValue] ?? meetProfile.buttons[key.rawValue] ?? .none
             case .voiceInput:
+                if generalAction(for: .pad(key)) != nil { return .generalAction }
                 action = voiceBindings?[key.rawValue] ?? voiceProfile.buttons[key.rawValue] ?? .none
             case .appleMusic:
                 action = musicBindings?[key.rawValue] ?? musicProfile.buttons[key.rawValue] ?? .none
@@ -164,6 +170,7 @@ struct Preferences: Equatable, Codable {
                 if meetBindings == nil { meetBindings = [:] }
                 meetBindings?[key.rawValue] = newValue
             case .voiceInput:
+                clearGeneral(.pad(key))
                 if voiceBindings == nil { voiceBindings = [:] }
                 voiceBindings?[key.rawValue] = newValue
             case .appleMusic:

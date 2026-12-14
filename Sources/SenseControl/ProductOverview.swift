@@ -35,6 +35,14 @@ struct DesktopActionPicker: View {
     let trigger: DesktopTrigger
 
     var body: some View {
+        if service.prefs.application == .voiceInput {
+            GeneralActionButton(service: service, source: .desktop(trigger)).frame(width: 178)
+        } else {
+            standardPicker
+        }
+    }
+
+    private var standardPicker: some View {
         Picker(trigger.title, selection: Binding(
             get: { service.prefs.desktopAction(trigger) },
             set: { service.prefs.assign($0, to: trigger) }
@@ -80,10 +88,12 @@ struct AzothOverview: View {
                 HStack(spacing: 14) {
                     if let key {
                         let trigger = DesktopTrigger.key(key)
-                        Text(trigger.title).font(.system(size: 18, weight: .semibold, design: .rounded))
+                        Text(service.prefs.generalInputName(.desktop(trigger)))
+                            .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        if service.prefs.application == .voiceInput { GeneralModifierPicker(service: service, code: key) }
                         if service.unavailableTriggers.contains(trigger) {
                             Label("Unavailable", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
-                        } else {
+                        } else if service.prefs.application != .voiceInput {
                             Text("Hold Control and Option with this key.").foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -93,7 +103,7 @@ struct AzothOverview: View {
                         Image(systemName: "cursorarrow.click").foregroundStyle(Color.accentColor)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Click a key to assign a shortcut").font(.headline)
-                            Text("Control + Option + key  ·  Regular typing stays unchanged.")
+                            Text(service.prefs.application == .voiceInput ? "Choose trigger modifiers or use a function key on its own." : "Control + Option + key  ·  Regular typing stays unchanged.")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         Spacer()

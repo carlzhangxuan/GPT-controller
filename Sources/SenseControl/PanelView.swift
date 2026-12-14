@@ -126,7 +126,7 @@ struct PanelView: View {
         if let wheel = prefs.globalShortcuts.wheel, service.keys.contains(wheel) {
             return "Profile wheel"
         }
-        return prefs.globalShortcuts.title(for: key) ?? prefs.application.actionTitle(prefs.activeAction(for: key))
+        return prefs.generalLabel(for: .pad(key))
     }
 
     private var voiceShortcut: String {
@@ -263,6 +263,15 @@ struct PanelView: View {
                 .processIdentifier
         }
         .onChange(of: service.tab) { _, _ in service.refreshMeet() }
+        .sheet(item: $service.generalEditor) { source in
+            GeneralActionEditor(source: source, initial: prefs.generalAction(for: source),
+                standard: prefs.action(for: source), inputName: prefs.generalInputName(source)) { choice in
+                guard service.prefs.controlSelection == .voiceInput else { return }
+                service.prefs.applyGeneral(choice, to: source)
+                service.status = ""
+            }
+        }
+        .sheet(isPresented: $service.testingGeneral) { GeneralTestView(service: service) }
         .sheet(item: $service.editing) { action in ShortcutEditor(service: service, action: action) }
         .onChange(of: prefs.controlSelection) { _, _ in
             query = ""
@@ -511,10 +520,11 @@ struct PanelView: View {
                             Image(systemName: "xmark.circle.fill")
                         }.buttonStyle(.plain)
                     }
-                }.padding(.horizontal, 9).frame(width: 280, height: 28)
+                }.padding(.horizontal, 9).frame(width: isVoice ? 216 : 280, height: 28)
                     .background(.background, in: RoundedRectangle(cornerRadius: 7))
                 Text("\(matchedKeys.count) of 17").foregroundStyle(.secondary).font(.callout)
                 Spacer()
+                if isVoice { GeneralTestButton(service: service) }
                 Menu(prefs.application.name) {
                     Text(prefs.mappingName + (prefs.hasImportedMapping ? " · Imported" : " · Built in"))
                     Divider()
@@ -571,7 +581,7 @@ struct PanelView: View {
     private var mappingInstructions: String {
         switch prefs.application {
         case .appleMusic: return "Choose a Music action from the menu. Its native shortcut appears on the right."
-        case .voiceInput: return "Choose dictation, Return or an arrow key from the menu."
+        case .voiceInput: return "Choose a preset or create a shortcut, sequence, app launch or script."
         case .googleMeet: return "Choose an action from the menu. Select the meeting tab in Chrome."
         case .chatGPT:
             return "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
@@ -581,7 +591,7 @@ struct PanelView: View {
     private var mappingHint: String {
         switch prefs.application {
         case .appleMusic: return "Open Music works from any app. Playback controls apply only when Music is in front."
-        case .voiceInput: return "Return and the arrow keys work just like the keyboard in the focused app."
+        case .voiceInput: return "Click an action to customize it. Test mappings previews your inputs without running them."
         case .googleMeet:
             return "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
         case .chatGPT: return "Choose an action, then click its Mac shortcut to edit it. Changes save automatically."
@@ -608,6 +618,13 @@ struct PanelView: View {
                             }.buttonStyle(.link)
                                 .accessibilityLabel("Change " + title + " in Global Settings")
                                 .help("Reserved for all profiles. Change it in Global Settings → General.")
+                        } else if isVoice {
+                            GeneralActionButton(service: service, source: .pad(key))
+                                .frame(minWidth: 125, maxWidth: 180)
+                            Spacer(minLength: 0)
+                            let detail = prefs.generalDetail(for: .pad(key))
+                            Text(detail).font(.callout).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.tail).help(detail).frame(maxWidth: 92, alignment: .trailing)
                         } else {
                             editableBinding(key)
                         }
@@ -645,9 +662,6 @@ struct PanelView: View {
         Spacer(minLength: 0)
         if isMusic {
             Text(action.musicShortcut?.title ?? (action == .musicOpen ? "App" : "—"))
-                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        } else if isVoice {
-            Text(action == .talk ? "Apple Speech" : VoiceDestination.stroke(action).map { Shortcut($0).title } ?? "—")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(1)
         } else if action == .modelLayer {
             Button(service.keymap.shortcut(.effortPicker, prefs)?.title ?? "Set key") {
