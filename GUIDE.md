@@ -57,7 +57,7 @@ In **Overview**, Apple Music shows the controller, keyboard, mouse and speaker. 
 
 Keyboard and mouse bindings start at **System default** except in Apple Music. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.
 
-- **General Input** works in focused, editable text fields and terminals. Password fields are excluded.
+- **General Input** uses a focused text field or terminal for its built-in dictation, Return and arrow actions. Custom actions also work in ordinary app windows. Secure input is excluded.
 - **ChatGPT** uses the enabled ChatGPT app in front.
 - **Google Meet** requires the linked meeting tab in the foreground in Chrome. To change meetings, open **Meet controls** and choose **Use tab**. Hold a mapped Join button for one second in preview.
 - **Apple Music** uses playback shortcuts while Music is in front and you are outside text fields.
@@ -68,7 +68,7 @@ A warning means a shortcut is reserved or unavailable. **Restore defaults** rese
 
 ### ROG Azoth Extreme
 
-In **Overview → Keyboard**, click a supported key on the US layout and choose an action for **Control + Option + key**. A dot marks each assignment. **Map keys** opens the searchable list.
+In **Overview → Keyboard**, click a supported key on the US layout and choose an action for **Control + Option + key**. In General Input you can also change the trigger modifiers, including **Key only** on a function key. A dot marks each assignment. **Map keys** opens the searchable list.
 
 Open **Lighting & OLED** or **Global Settings → Keyboard**. Connect one compatible Azoth Extreme by USB and select an active profile. Sense control checks the [USB lighting interface](https://www.usb.org/sites/default/files/hutrr84_-_lighting_and_illumination_page.pdf) before driving the 81 lights directly from macOS. Armoury Crate is optional.
 
@@ -118,6 +118,28 @@ Use **Mapping** to change assignments for each device. Select **System default**
 3. Review the inserted line. **×** presses Return, which can **execute a command** in a terminal or add a newline in an editor. Presses during dictation are ignored. The D-pad sends ordinary arrow keys. Command history and accepting a suggestion with **→** depend on the active shell or CLI.
 
 General Input uses the Mac default microphone and [Apple on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). If a language is unavailable, check Dictation languages in macOS Keyboard settings. Sense control does not save the audio or text, use the clipboard or start ChatGPT. The destination app handles text as usual. Secure fields are excluded. Some custom editors may not expose a focused field or accept simulated text input.
+
+### Map a function key, controller or mouse button
+
+Open **General Input → Mapping** and select the device. Click its current action to choose a replacement. The action library includes macOS, editing, text selection, navigation, windows, Finder, browser and terminal shortcuts. These use the standard key combinations. The frontmost app and your Mac’s keyboard settings determine what they do.
+
+For example, open **Keyboard**, check **Function keys**, and change the modifiers beside **F8** to **Key only**. Click **System default** on that row. Choose one action and click **Save**.
+
+| Tab | Example |
+| --- | --- |
+| Actions | Search for Spotlight, Mission Control, Copy selection or Search command history. |
+| Shortcut | Record a chord or choose a key and any combination of ⌃ ⌥ ⇧ ⌘. Use the picker if macOS intercepts the shortcut. |
+| Sequence | Choose **Load example → Copy current line** or build up to 12 steps. Select a step to set its key and a wait of 0–2,000 ms before it. Changing foreground apps cancels the remaining steps. |
+| Open App | Pick an application to launch or bring to the front. |
+| Script | Select a trusted local file, check the path and confirm that you trust it. Each press starts one run. |
+
+Choose **Preview** in the editor to see a shortcut or sequence before saving. Use **Test mappings** to try the controller, a mapped key or a mouse button, or choose a trigger and click **Test**. The test shows the configured result without sending output, recording audio, opening apps or running scripts. Close the test window and switch to another app to use the real mapping.
+
+Each keyboard row has its own trigger. F1–F20 support a single key or Shift alone. Other keys require Control, Option or Command. If your keyboard sends a media action, hold Fn to send a standard function key. A shortcut used as an output cannot also be a trigger. Choose **System default** to release the key. Use **Restore defaults** to clear that device’s local mappings.
+
+Scripts run with your user permissions, with the selected file’s folder as the working directory. The supported extensions are `.sh`, `.zsh`, `.command` (zsh), `.bash`, `.applescript` and `.scpt`. Sense Control stores the file path and a digest. It runs a verified temporary copy, one script at a time, with a 30-second timeout. If you change the script, select it again. Check anything the script calls separately. Only choose scripts you trust.
+
+Custom General Input actions and keyboard triggers stay on this Mac. Controller JSON exports custom actions as unassigned and cannot activate scripts or apps. Changing profiles leaves the mappings saved.
 
 ## ChatGPT dictation
 
