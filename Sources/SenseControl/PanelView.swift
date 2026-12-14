@@ -78,6 +78,8 @@ struct PanelView: View {
     @State private var foregroundPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
     @State private var query = ""
     @State private var showAppOptions = false
+    @State private var selectedInput: InputKind?
+    private var dashboard: Bool { prefs.application == .chatGPT && (0...1).contains(service.tab) }
     private var isRebuttal: Bool { isMeet && service.tab == 3 }
     private var isMeet: Bool { prefs.application == .googleMeet }
     private var isVoice: Bool { prefs.application == .voiceInput }
@@ -129,7 +131,13 @@ struct PanelView: View {
                 Image(systemName: "waveform").font(.system(size: 20, weight: .semibold))
                     .frame(width: 36, height: 36).foregroundStyle(.white)
                     .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 10))
-                Text("Sense control").font(.system(size: 21, weight: .bold, design: .rounded))
+                HStack(spacing: 7) {
+                    Text("Sense Control").font(.system(size: 21, weight: .bold, design: .rounded))
+                    Text("PRO").font(.system(size: 10, weight: .bold)).tracking(0.8)
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                }
                 Spacer()
                 Picker("View", selection: $service.tab) {
                     Text("Overview").tag(0)
@@ -144,6 +152,10 @@ struct PanelView: View {
             Divider()
             Group {
                 switch service.tab {
+                case 0 where dashboard, 1 where dashboard:
+                    DeviceDashboard(service: service, devices: service.inputs, microphone: service.microphone,
+                        selected: $selectedInput, application: { applicationPicker },
+                        controller: { overview }, mapping: { mapping })
                 case 1: mapping
                 case 2: preferences
                 case 3 where isMeet:
@@ -174,7 +186,8 @@ struct PanelView: View {
             }.font(.callout).padding(.horizontal, 26).frame(height: 43)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: isRebuttal ? 1024 : 798, height: isRebuttal ? 694 : 548)
+        .frame(width: dashboard ? 1084 : (isRebuttal ? 1024 : 798),
+            height: dashboard ? 664 : (isRebuttal ? 694 : 548))
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(
             for: NSWorkspace.didActivateApplicationNotification)
         ) { notification in
@@ -184,6 +197,7 @@ struct PanelView: View {
         .onChange(of: service.tab) { _, _ in service.refreshMeet() }
         .onReceive(tick) { _ in
             if isMeet { service.refreshMeet() }
+            if prefs.application == .chatGPT { service.refreshInputs() }
             if service.tab == 0 && connected { service.refreshBattery() }
             if NSApp.isActive && !busy {
                 service.refresh()
@@ -194,9 +208,30 @@ struct PanelView: View {
         .onChange(of: prefs.application) { _, _ in
             query = ""
             showAppOptions = false
+            if prefs.application == .chatGPT { service.refreshInputs(force: true) }
             service.refreshMeet()
         }
     }
+    private var applicationPicker: some View {
+        HStack(spacing: 8) {
+            Text(dashboard ? "Profile" : "Application").font(.headline)
+            Spacer()
+            Picker("Application", selection: $service.prefs.application) {
+                ForEach(ApplicationProfile.allCases) { app in
+                    Text(app.name).tag(app)
+                }
+            }.labelsHidden().frame(width: dashboard ? 136 : 151)
+            Button {
+                showAppOptions.toggle()
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+            }.buttonStyle(.plain)
+                .help(prefs.application.name + " options")
+                .accessibilityLabel(prefs.application.name + " options")
+                .popover(isPresented: $showAppOptions) { applicationOptions }
+        }
+    }
+
     private var overview: some View {
         HStack(alignment: .top, spacing: 16) {
             Card {
@@ -254,23 +289,8 @@ struct PanelView: View {
             }.frame(width: 407)
             VStack(spacing: 12) {
                 Card {
-                    HStack(spacing: 8) {
-                        Text("Application").font(.headline)
-                        Spacer()
-                        Picker("Application", selection: $service.prefs.application) {
-                            ForEach(ApplicationProfile.allCases) { app in
-                                Text(app.name).tag(app)
-                            }
-                        }.labelsHidden().frame(width: 151)
-                        Button {
-                            showAppOptions.toggle()
-                        } label: {
-                            Image(systemName: "slider.horizontal.3")
-                        }.buttonStyle(.plain)
-                            .help(prefs.application.name + " options")
-                            .accessibilityLabel(prefs.application.name + " options")
-                            .popover(isPresented: $showAppOptions) { applicationOptions }
-                    }
+                    if !dashboard { applicationPicker }
+                    else { Label("Voice input", systemImage: "waveform").font(.headline) }
                     if isMeet {
                         HStack {
                             Image(systemName: "globe").foregroundStyle(.secondary)
@@ -337,26 +357,40 @@ struct PanelView: View {
                 Card {
                     MicrophonePanel(check: service.microphone, busy: busy)
                 }
-                Card {
-                    HStack {
-                        Image(systemName: "accessibility").foregroundStyle(.secondary)
-                        Text("Accessibility").font(.headline)
-                        Spacer()
-                        if service.access {
-                            Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(
-                                Color.connected
-                            ).font(.callout)
-                        } else {
-                            Button("Open Settings") { service.openAccessibility() }
+                if dashboard {
+                    Card {
+                        HStack {
+                            Label("Controller mapping", systemImage: "gamecontroller").font(.headline)
+                            Spacer()
+                            Button("Edit") { query = ""; service.tab = 1 }
                         }
+                        Text(steerHint).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        steerSetting
+                        Spacer(minLength: 0)
                     }
-                    Text(
-                        service.access
-                            ? "Enables controls for the selected app."
-                            : "Allow Sense control to operate apps."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
+                } else {
+                    Card {
+                        HStack {
+                            Image(systemName: "accessibility").foregroundStyle(.secondary)
+                            Text("Accessibility").font(.headline)
+                            Spacer()
+                            if service.access {
+                                Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(
+                                    Color.connected
+                                ).font(.callout)
+                            } else {
+                                Button("Open Settings") { service.openAccessibility() }
+                            }
+                        }
+                        Text(
+                            service.access
+                                ? "Enables controls for the selected app."
+                                : "Allow Sense control to operate apps."
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
                 }
             }
         }
@@ -603,7 +637,7 @@ struct PanelView: View {
                         Button("Bluetooth settings") { Service.settings("com.apple.BluetoothSettings") }
                     }
                     HStack {
-                        Toggle("Enable controller actions", isOn: $service.prefs.enabled)
+                        Toggle("Enable input mappings", isOn: $service.prefs.enabled)
                         Spacer()
                         LightBarButton(lightBar: service.lightBar)
                     }

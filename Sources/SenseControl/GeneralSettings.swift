@@ -6,7 +6,7 @@ struct GeneralSettings: View {
     var body: some View {
         Card {
             HStack(spacing: 10) {
-                Label("Sense control", systemImage: "waveform").font(.headline)
+                Label("Sense Control Pro", systemImage: "waveform").font(.headline)
                 Text("Version " + updates.version.label).font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()

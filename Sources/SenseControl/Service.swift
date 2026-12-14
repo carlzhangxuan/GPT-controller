@@ -8,6 +8,7 @@ final class Service: ObservableObject {
         didSet {
             guard prefs != oldValue else { return }
             savePreferences(prefs)
+            if prefs.desktopBindings != oldValue.desktopBindings { unavailableTriggers = [] }
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
                 if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
@@ -22,6 +23,7 @@ final class Service: ObservableObject {
                 rebuttal.stop()
                 resetMeetLink()
             }
+            configureDesktop()
             updateLight()
             updateIcon()
         }
@@ -46,10 +48,16 @@ final class Service: ObservableObject {
     private var panelEvents = Set<AnyCancellable>()
     let display: ControllerDisplay
     let lightBar = ControllerLight()
-    private var lightsRunning = false
+    private var sessionActive = false
     private var meetLightTimer: Timer?
     private var lightMicrophone: Bool?
     @Published var editing: PadAction?
+    let inputs = InputDevices()
+    private let triggers = DesktopTriggers()
+    private var desktopPID: pid_t?
+    private var desktopPlan = DesktopPlan()
+    private var desktopGeneration = 0
+    @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
     let microphone: MicrophoneCheck
     private let voiceInput: VoiceInputSession
     var phaseTitle: String {
@@ -131,11 +139,13 @@ final class Service: ObservableObject {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start() {
-        lightsRunning = true
+        sessionActive = true
         lightBar.modeChanged = { [weak self] in self?.updateLight() }
+        inputs.changed = { [weak self] in self?.configureDesktop() }
         microphone.observe()
         loadShortcuts()
         refresh()
+        refreshInputs(force: true)
         pointer.validate = { [weak self] pid in self?.activePID == pid && AXIsProcessTrusted() }
         let center = NSWorkspace.shared.notificationCenter
         observers.append(
@@ -149,6 +159,7 @@ final class Service: ObservableObject {
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 if self.voiceInput.phase != .idle { self.voiceInput.focusLost() }
+                self.configureDesktop()
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                     && self.panelVisible && self.prefs.application == .googleMeet
                 if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
@@ -169,7 +180,8 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                    self?.lightsRunning = false
+                    self?.sessionActive = false
+                    self?.configureDesktop()
                     self?.updateLight()
                     self?.suspendPanel()
                     self?.resetInput()
@@ -177,7 +189,8 @@ final class Service: ObservableObject {
         }
         for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             observers.append(center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                self?.lightsRunning = true
+                self?.sessionActive = true
+                self?.refreshInputs(force: true)
                 self?.updateLight()
                 self?.refreshMeet()
             })
@@ -220,10 +233,45 @@ final class Service: ObservableObject {
         let live = AXIsProcessTrusted()
         if access != live {
             access = live
+            configureDesktop()
             updateLight()
             status = ""
         }
     }
+    func refreshInputs(force: Bool = false) {
+        guard sessionActive, prefs.application == .chatGPT else { return }
+        if force || (panelVisible && NSApp.isActive && tab <= 1) || (prefs.desktopBindings != nil && activePID != nil) {
+            inputs.refresh(force: force)
+        }
+        configureDesktop()
+    }
+
+    private func configureDesktop() {
+        let target = sessionActive && access && editing == nil && prefs.desktopBindings != nil ? activePID : nil
+        let next = target == nil ? DesktopPlan() : DesktopPlan(prefs: prefs, keymap: keymap,
+            keyboardPresent: !inputs.current.keyboards.isEmpty, mousePresent: !inputs.current.mice.isEmpty)
+        guard desktopPID != target || desktopPlan != next else { return }
+        desktopGeneration &+= 1
+        triggers.stop()
+        if case .desktop = gate.owner, phase == .opening || phase == .listening {
+            // Reconfiguration drops the old registration’s release event.
+            interrupt()
+        }
+        desktopPID = target
+        desktopPlan = next
+        guard let target else { return }
+        let token = desktopGeneration
+        let failures = triggers.configure(keys: next.keys, mouse: next.mouse) { [weak self] input, down in
+            guard let self, self.desktopGeneration == token, self.activePID == target,
+                self.prefs.enabled, self.access, self.editing == nil else { return }
+            let action = self.prefs.desktopAction(input)
+            guard action != .none else { return }
+            self.chatAction(.desktop(input), action: action, down: down)
+        }
+        unavailableTriggers = failures.union(next.conflicts)
+        if !unavailableTriggers.isEmpty { status = "Some inputs are unavailable. Check Mapping." }
+    }
+
     private func loadShortcuts() {
         keymap = prefs.application == .chatGPT ? ChatKeymap.load(profile: prefs.profile) : ChatKeymap()
     }
@@ -291,7 +339,8 @@ final class Service: ObservableObject {
         }
     }
     func stop() {
-        lightsRunning = false
+        sessionActive = false
+        configureDesktop()
         updateLight()
         suspendPanel()
         resetInput()
@@ -325,20 +374,26 @@ final class Service: ObservableObject {
             }
             return
         }
+        chatAction(.pad(key), action: action, down: down)
+    }
+
+    private func chatAction(_ input: ChatInput, action: PadAction, down: Bool) {
         guard !action.isMeet else { return }
+        let key = input.padKey
         if !down {
             if action == .modelLayer && models?.ownsSelection != true { endModels() }
-            if action == .send { resolveSend(sendPress.release(key, now: now)) }
-            if action == .talk { release(key) }
+            if action == .send, let key { resolveSend(sendPress.release(key, now: now)) }
+            if action == .talk { release(input) }
             if action == .open { summon?.cancel() }
-            if key == pointerKey {
+            if let key, key == pointerKey {
                 pointerKey = nil
                 pointer.stop()
             }
             return
         }
         guard prefs.enabled, editing == nil else { return }
-        if phase == .idle && handleModelInput(key, action: action) { return }
+        if key == nil, models?.ownsSelection == true || pressed.held.values.contains(.modelLayer) { return }
+        if let key, phase == .idle, handleModelInput(key, action: action) { return }
         guard action != .none else { return }
         if action == .steer && now < steerBlockedUntil { return }
         cancelAction()
@@ -350,7 +405,7 @@ final class Service: ObservableObject {
             if action == .send, let target = finishingComposer, activePID == target.pid,
                 hasControlAccess(), target.hasOriginalWindow,
                 let request = SendRequest(afterRelease: now, phase: phase, editor: target.verifiedEditor,
-                    question: target.answeringQuestion, hold: prefs.holdSendMilliseconds) {
+                    question: target.answeringQuestion, hold: key == nil ? 0 : prefs.holdSendMilliseconds) {
                 pendingSend = request
                 targetPID = target.pid
                 status = "Waiting for the same ChatGPT draft…"
@@ -359,7 +414,7 @@ final class Service: ObservableObject {
             if action == .steer || action == .send { report("Wait for dictation to finish.") }
             return
         }
-        if action == .open {
+        if action == .open, let key {
             summon?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 guard let self, self.keys.contains(key), self.prefs.enabled, self.phase == .idle else {
@@ -372,12 +427,12 @@ final class Service: ObservableObject {
             return
         }
         if action == .talk {
-            begin(key)
+            begin(input)
             return
         }
         if action == .steer {
             guard hasControlAccess() else { return }
-            requestSteer(key)
+            requestSteer(key?.name ?? "Steer")
             return
         }
         if action == .send, activePID == nil, prefs.canSummon, now < draftReturnUntil, let draft,
@@ -425,7 +480,7 @@ final class Service: ObservableObject {
             let modern = front.bundleIdentifier == prefs.profile.primaryBundle
             let target = Composer(front, prefs: prefs, map: modern ? keymap : ChatKeymap())
             targetPID = pid
-            if modern && prefs.holdSendMilliseconds > 0 {
+            if let key, modern, prefs.holdSendMilliseconds > 0 {
                 let duration = Double(prefs.holdSendMilliseconds) / 1000
                 let token = sendPress.begin(key, now: now, duration: duration, context: target)
                 DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
@@ -537,7 +592,7 @@ final class Service: ObservableObject {
         }
     }
 
-    private func requestSteer(_ key: PadKey) {
+    private func requestSteer(_ label: String) {
         guard now >= steerBlockedUntil else { return }
         let bundle = prefs.profile.primaryBundle
         guard prefs.permits(bundle),
@@ -547,7 +602,7 @@ final class Service: ObservableObject {
             report("Open ChatGPT to Steer a queued message.")
             return
         }
-        status = key.name + " received. Looking for Steer…"
+        status = label + " received. Looking for Steer…"
         bringForward(app, token: actionID) { [weak self] in
             guard let self else { return }
             self.steer(Composer(app, prefs: self.prefs, map: self.keymap))
@@ -805,7 +860,10 @@ final class Service: ObservableObject {
             .merge(with: center.publisher(for: NSApplication.didHideNotification))
             .sink { [weak self] _ in self?.suspendPanel() }.store(in: &panelEvents)
         center.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
-            .sink { [weak self] _ in self?.refreshMeet() }.store(in: &panelEvents)
+            .sink { [weak self] _ in
+                self?.refreshMeet()
+                self?.refreshInputs()
+            }.store(in: &panelEvents)
     }
 
     private func resetMeetLink() {
@@ -818,7 +876,7 @@ final class Service: ObservableObject {
     }
 
     private var monitorMeetLight: Bool {
-        lightsRunning && prefs.enabled && prefs.application == .googleMeet &&
+        sessionActive && prefs.enabled && prefs.application == .googleMeet &&
             lightBar.mode != .system && hub.lightBar != nil && access
     }
 
@@ -837,7 +895,7 @@ final class Service: ObservableObject {
     }
 
     private func updateLight() {
-        guard lightsRunning else {
+        guard sessionActive else {
             lightBar.stop()
             meetLightTimer?.invalidate()
             meetLightTimer = nil
@@ -1046,12 +1104,12 @@ final class Service: ObservableObject {
             }
         }
     }
-    private func begin(_ key: PadKey) {
+    private func begin(_ key: ChatInput) {
         let front = NSWorkspace.shared.frontmostApplication
         let permitted = prefs.permits(front?.bundleIdentifier)
         guard permitted || prefs.canSummon || NSApp.isActive else { return }
         guard hasControlAccess() else { return }
-        guard let token = gate.start(key) else { return }
+        guard let token = gate.start(source: key) else { return }
         microphone.cancel()
         draft = nil
         pointer.stop()
@@ -1097,8 +1155,8 @@ final class Service: ObservableObject {
         _ = gate.didBegin(token)
         phase = gate.phase
     }
-    private func release(_ key: PadKey) {
-        guard gate.release(key) else {
+    private func release(_ key: ChatInput) {
+        guard gate.release(source: key) else {
             phase = gate.phase
             return
         }

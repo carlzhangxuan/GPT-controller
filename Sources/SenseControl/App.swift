@@ -34,7 +34,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
             contentRect: NSRect(x: 0, y: 0, width: 798, height: 548),
             styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         panel.identifier = ChromeMeet.panelIdentifier
-        panel.title = "Sense control"
+        panel.title = "Sense Control Pro"
         panel.delegate = self
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
@@ -123,6 +123,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         service.refresh()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        service.refreshInputs(force: true)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         show()

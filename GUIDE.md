@@ -16,6 +16,18 @@ Click the controller icon in the Mac menu bar, then choose **ChatGPT**, **Google
 
 In **Overview**, check that the controller is connected and Accessibility is enabled. Use **Mapping** to search for a button, action or shortcut. **Restore defaults** clears only the selected profile’s overrides. Pause controls from the menu bar before gaming.
 
+## ChatGPT input devices
+
+Choose **ChatGPT** in Overview to see the five input categories. Select a connected device in the sidebar. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+
+- **Controller** keeps your DualSense controls, light bar and button mappings.
+- **Keyboard** shows the shortcuts sent to ChatGPT. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
+- **Mouse** allows mapping middle click and the two standard side buttons. If the manufacturer's software already assigns a gesture to a side button, configure that button to emit Back or Forward first. Pointer speed and wheel settings remain in the vendor app.
+- **Microphone** shows the Mac default input, available devices and a five-second level test. Selecting an input or changing its volume or mute affects the Mac. Apps that choose their own input may use a different device.
+- **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or sent to ChatGPT.
+
+Keyboard and mouse bindings start at **System default** and are shared by all keyboards or all mice on this Mac. They work only with ChatGPT in front and controls enabled. Conflict warnings indicate a reserved or unavailable key. **Restore defaults** resets the selected device category. Controller JSON imports and exports leave these local bindings alone.
+
 ## DualSense light bar
 
 Open **Light bar** beside the controller color in Overview or under **Settings → Controller**. Brightness and mode apply across profiles. The 3D preview follows the controller. **Test light** runs an eight-second color sequence while idle without using the microphone.

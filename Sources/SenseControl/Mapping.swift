@@ -103,6 +103,7 @@ struct Preferences: Equatable, Codable {
     var deadZone = 0.19
     var invertScroll = false
     var bindings: [String: PadAction] = [:]
+    var desktopBindings: [String: PadAction]?
     subscript(_ key: PadKey) -> PadAction {
         get {
             let action: PadAction
@@ -159,16 +160,17 @@ enum VoicePhase: String {
 // One trigger owns one session. A delayed activation may start recording only while that trigger is still held.
 struct VoiceGate {
     private(set) var phase = VoicePhase.idle
-    private(set) var owner: PadKey?
+    private(set) var owner: ChatInput?
     private(set) var generation = 0
     private var nextSend = 0.0
     private var settlingUntil = 0.0
     func remainingSettleTime(now: Double) -> Double { max(0, settlingUntil - now) }
-    mutating func start(_ key: PadKey) -> Int? {
+    mutating func start(_ key: PadKey) -> Int? { start(source: .pad(key)) }
+    mutating func start(source: ChatInput) -> Int? {
         guard phase == .idle else { return nil }
         generation += 1
         phase = .opening
-        owner = key
+        owner = source
         return generation
     }
     mutating func didBegin(_ token: Int) -> Bool {
@@ -176,8 +178,9 @@ struct VoiceGate {
         phase = .listening
         return true
     }
-    mutating func release(_ key: PadKey) -> Bool {
-        guard owner == key else { return false }
+    mutating func release(_ key: PadKey) -> Bool { release(source: .pad(key)) }
+    mutating func release(source: ChatInput) -> Bool {
+        guard owner == source else { return false }
         if phase == .opening {
             reset()
             return false

@@ -1,0 +1,158 @@
+import SwiftUI
+
+/// The device rail stays in place when a user moves between overview and mapping.
+/// Device presence is separate from stored bindings, which survive unplugging.
+struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
+    @ObservedObject var service: Service
+    @ObservedObject var devices: InputDevices
+    @ObservedObject var microphone: MicrophoneCheck
+    @Binding var selected: InputKind?
+    @ViewBuilder var application: () -> Application
+    @ViewBuilder var controller: () -> Overview
+    @ViewBuilder var mapping: () -> Mapping
+
+    @State private var cameraID = ""
+    private var snapshot: InputSnapshot { devices.current }
+    private var available: [InputKind] {
+        snapshot.available(controller: service.controller != nil, microphone: microphone.input != nil)
+    }
+    private var focus: InputKind? { InputKind.selection(selected, in: available) }
+    private var camera: CameraChoice? {
+        snapshot.cameras.first { $0.id == cameraID } ?? snapshot.cameras.first
+    }
+    private var isMapping: Bool { service.tab == 1 }
+    private var bindable: [InputKind] { available.filter { $0 != .camera && $0 != .microphone } }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: 13) {
+                application()
+                Divider()
+                HStack {
+                    Text("INPUT DEVICES").font(.caption.weight(.semibold)).tracking(1.1)
+                    Spacer()
+                    Text("\(available.count) of 5").font(.callout).monospacedDigit()
+                    Button { service.refreshInputs(force: true) } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain).disabled(devices.refreshing)
+                    .accessibilityLabel("Refresh devices").help("Check connected devices")
+                }.foregroundStyle(.secondary)
+                VStack(spacing: 6) {
+                    ForEach(InputKind.allCases) { kind in deviceButton(kind) }
+                }
+                Spacer(minLength: 0)
+                Divider()
+                HStack {
+                    Image(systemName: "accessibility")
+                    Text("Accessibility")
+                    Spacer()
+                    if service.access {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").foregroundStyle(Color.connected)
+                    } else {
+                        Button("Open Settings") { service.openAccessibility() }.buttonStyle(.link)
+                    }
+                }.font(.callout)
+            }
+            .padding(16).frame(width: 264)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.08)))
+            Group {
+                if isMapping && bindable.isEmpty {
+                    ContentUnavailableView("No controls connected", systemImage: "keyboard",
+                        description: Text("Connect a controller, keyboard or mouse to edit its mapping."))
+                } else {
+                    inspector
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onAppear { reconcile() }
+        .onChange(of: available) { _, _ in reconcile() }
+    }
+
+    private func reconcile() {
+        if let selected, !available.contains(selected) { self.selected = nil }
+    }
+
+    @ViewBuilder private var inspector: some View {
+        switch isMapping ? InputKind.selection(selected, in: bindable) : focus {
+        case .controller:
+            if isMapping { mapping() } else { controller() }
+        case .keyboard:
+            if isMapping {
+                DesktopBindingsView(service: service, mouse: false)
+            } else {
+                KeyboardOverview(service: service, keyboards: snapshot.keyboards)
+            }
+        case .mouse:
+            DesktopBindingsView(service: service, mouse: true, mice: snapshot.mice)
+        case .microphone:
+            Card {
+                heading("Microphone", symbol: "mic.fill")
+                AudioDeviceControls(check: microphone, busy: service.phase != .idle)
+            }
+        case .camera:
+            Card {
+                heading("Camera", symbol: "video.fill")
+                CameraDeviceControls(cameras: snapshot.cameras, selection: $cameraID)
+            }
+        case nil:
+            if devices.refreshing {
+                ProgressView("Checking devices…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView("No input devices", systemImage: "cable.connector",
+                    description: Text("Connect a device, then click Refresh devices."))
+            }
+        }
+    }
+
+    private func heading(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol).font(.title2.weight(.semibold)).padding(.bottom, 4)
+    }
+
+    private func detail(_ kind: InputKind) -> String {
+        func name(_ items: [DesktopHID]) -> String? {
+            guard let first = items.first else { return nil }
+            return first.name + (items.count > 1 ? " +\(items.count - 1)" : "")
+        }
+        switch kind {
+        case .controller:
+            guard let name = service.controller else { return "Not connected" }
+            return name.replacingOccurrences(of: " Wireless Controller", with: "")
+        case .keyboard: return name(snapshot.keyboards) ?? "Not connected"
+        case .mouse: return name(snapshot.mice) ?? (snapshot.receivers ? "Receiver only" : "Not connected")
+        case .microphone: return microphone.input?.name ?? "No input"
+        case .camera: return camera?.name ?? "Not connected"
+        }
+    }
+
+    private func deviceButton(_ kind: InputKind) -> some View {
+        let connected = available.contains(kind)
+        let active = (isMapping ? InputKind.selection(selected, in: bindable) : focus) == kind
+        return Button {
+            selected = kind
+            if !bindable.contains(kind) { service.tab = 0 }
+        } label: {
+            HStack(spacing: 11) {
+                Image(systemName: kind.symbol).font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(active ? Color.accentColor : .secondary)
+                    .frame(width: 34, height: 36)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(kind.rawValue).font(.system(size: 14, weight: .semibold))
+                    Text(detail(kind)).font(.callout).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                Circle().fill(connected ? Color.connected : Color.secondary.opacity(0.36))
+                    .frame(width: 7, height: 7)
+            }
+            .padding(.horizontal, 10).frame(height: 65)
+            .background(active ? Color.accentColor.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
+        }.disabled(!connected).buttonStyle(.plain)
+            .opacity(connected ? 1 : 0.55)
+            .accessibilityValue(connected ? "Connected" : "Disconnected")
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .help(detail(kind))
+    }
+}
