@@ -24,6 +24,7 @@ struct PadPose: Equatable {
     var triggers = SIMD2<Float>.zero
     var angles = SIMD2<Float>.zero
     var reduceMotion = false
+    var lightBar: SIMD3<Float>? = nil
 
     // Keep this layout in sync with Frame in Pad.metal.
     func frame(aspect: Float) -> [SIMD4<Float>] {
@@ -42,6 +43,7 @@ struct PadPose: Equatable {
             SIMD4(on(.up), on(.right), on(.down), on(.left)),
             SIMD4(on(.touch), on(.create), on(.options), 0),
             SIMD4(on(.l3), on(.r3), 0, 0),
+            lightBar.map { SIMD4($0, 1) } ?? .zero,
         ]
     }
 }

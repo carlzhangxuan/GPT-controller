@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ControllerOverview: View {
     @ObservedObject var display: ControllerDisplay
+    @ObservedObject var lightBar: ControllerLight
     let keys: Set<PadKey>
     let connected: Bool
     @State private var showDetails = false
@@ -19,6 +20,7 @@ struct ControllerOverview: View {
     }
     private var activePose: PadPose {
         var pose = display.pose(keys: keys, connected: connected)
+        pose.lightBar = lightBar.color ?? lightBar.originalColor ?? .zero
         pose.angles = rotation(drag)
         pose.reduceMotion = reduceMotion
         return pose
@@ -71,7 +73,7 @@ struct ControllerOverview: View {
                                             .background(Color(nsColor: .controlBackgroundColor))
                                             .accessibilityLabel("PlayStation product photo of " + finish.name)
                                     }
-                                }.id(finish.id).opacity(idle ? 1 : 0)
+                                }.id(finish.id).opacity(idle && !lightBar.testing ? 1 : 0)
                             }
                         }
                 }
@@ -107,10 +109,7 @@ struct ControllerOverview: View {
                     Button("Auto") { display.manual = nil }.buttonStyle(.link)
                 }
                 Spacer(minLength: 3)
-                if let firmware = display.info?.firmware {
-                    Text("FW " + firmware).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        .fixedSize().help("Firmware version")
-                }
+                LightBarButton(lightBar: lightBar)
                 if finish != nil {
                     Button {
                         angles = .zero

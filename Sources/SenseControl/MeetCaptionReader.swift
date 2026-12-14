@@ -4,6 +4,13 @@ struct MeetReadiness: Equatable, Sendable {
     enum Stage: Equatable, Sendable { case preview, captionsOff, captionsUnknown, unavailable, ready }
     let identity: MeetTabIdentity
     let stage: Stage
+    let microphoneOn: Bool?
+
+    init(identity: MeetTabIdentity, stage: Stage, microphoneOn: Bool? = nil) {
+        self.identity = identity
+        self.stage = stage
+        self.microphoneOn = stage == .unavailable ? nil : microphoneOn
+    }
 }
 
 // One reader per explicit Start. Chrome may be behind Sense control, but the
@@ -73,7 +80,7 @@ actor MeetCaptionReader {
         let tab = result.tab
         return MeetReadiness(
             identity: MeetTabIdentity(pid: pid, window: tab.window, document: tab.document, url: tab.url),
-            stage: result.stage)
+            stage: result.stage, microphoneOn: result.microphoneOn)
     }
 
     func read() async throws -> [MeetCaption] {
@@ -134,7 +141,7 @@ struct MeetCaptionSource<Node: Hashable> {
     mutating func scan(
         capture: Bool, window: () throws -> Node, address: (Node) -> URL?,
         attribute: (Node, String) -> Any?, frame: (Node) -> CGRect?
-    ) throws -> (tab: Tab, stage: MeetReadiness.Stage, rows: [MeetCaption]) {
+    ) throws -> (tab: Tab, stage: MeetReadiness.Stage, rows: [MeetCaption], microphoneOn: Bool?) {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.55
         var remaining = 1600
         func visit(_ depth: Int) throws {
@@ -186,6 +193,8 @@ struct MeetCaptionSource<Node: Hashable> {
         // CC button, embedded document or text mentioning captions cannot opt in.
         var panel: Node?
         var signals = Set<Signal>()
+        var roomMarkers = 0
+        var microphones = [(on: Bool?, inControls: Bool)]()
         let excluded = Self.excluded
         let captionLabels = Self.panelLabels
         func panelStillVisible(_ node: Node) -> Bool {
@@ -204,8 +213,8 @@ struct MeetCaptionSource<Node: Hashable> {
                 || role == kAXCheckBoxRole || role == "AXSwitch" {
                 let names = labels(node).map(Self.normalized).filter { !$0.isEmpty }
                 var markers = names.compactMap(Self.signal)
-                if let help = attribute(node, kAXHelpAttribute) as? String,
-                    let marker = Self.signal(Self.normalized(help)) { markers.append(marker) }
+                let help = (attribute(node, kAXHelpAttribute) as? String).map(Self.normalized)
+                if let help, let marker = Self.signal(help) { markers.append(marker) }
                 // A settings menu, tooltip or unrelated button must never
                 // authorize an AXValue lookup. Meet's neutral toggle has an
                 // exact accessible name and exposes aria-pressed separately.
@@ -214,7 +223,20 @@ struct MeetCaptionSource<Node: Hashable> {
                     && (combined || (!names.isEmpty && names.allSatisfy(Self.isCaptionToggle)))
                 guard toggle || !markers.isEmpty, attribute(node, "AXHidden") as? Bool != true,
                     attribute(node, "AXEditable") as? Bool != true,
-                    frame(node)?.intersects(viewport) == true else { return }
+                    let bounds = frame(node), bounds.intersects(viewport) else { return }
+                if !capture, !bounds.isEmpty {
+                    if markers.contains(.call) || markers.contains(.preview) { roomMarkers += 1 }
+                    if markers.contains(.micOn) || markers.contains(.micOff) {
+                        // Use the action label only. An ambiguous or disabled toggle
+                        // still counts toward duplicates, never toward a mute claim.
+                        let state = markers[0]
+                        let valid = (role == kAXButtonRole || role == kAXCheckBoxRole || role == "AXSwitch")
+                            && names.allSatisfy { Self.signal($0) == state }
+                            && markers.allSatisfy { $0 == state }
+                            && attribute(node, kAXEnabledAttribute) as? Bool == true
+                        microphones.append((valid ? state == .micOn : nil, inControls))
+                    }
+                }
                 if toggle, attribute(node, kAXEnabledAttribute) as? Bool != false {
                     // AXSelected tracks selection, not whether CC is pressed.
                     // The combined button also opens a dialog. Its generic
@@ -267,7 +289,14 @@ struct MeetCaptionSource<Node: Hashable> {
         } else {
             stage = panel != nil || signals.contains(.on) ? .ready : .captionsUnknown
         }
-        guard capture else { return (current, stage, []) }
+        guard capture else {
+            // Preview controls may sit directly on the video. During a call,
+            // mute buttons outside the call toolbar can belong to participants.
+            guard stage != .unavailable, roomMarkers == 1, microphones.count == 1,
+                let mic = microphones.first, stage == .preview || mic.inControls
+            else { return (current, stage, [], nil) }
+            return (current, stage, [], mic.on)
+        }
         switch stage {
         case .preview: throw Failure.preview
         case .captionsOff: throw Failure.captionsOff
@@ -333,10 +362,10 @@ struct MeetCaptionSource<Node: Hashable> {
         // Discard the entire snapshot in that case, including any partial rows.
         guard try selected() == current else { throw Failure.changed }
         ids = next
-        return (current, stage, result)
+        return (current, stage, result, nil)
     }
 
-    private enum Signal { case call, preview, on, off }
+    private enum Signal { case call, preview, on, off, micOn, micOff }
 
     static func normalized(_ raw: String) -> String {
         let visible = raw.unicodeScalars.filter { $0.properties.generalCategory != .format }
@@ -387,6 +416,8 @@ struct MeetCaptionSource<Node: Hashable> {
             switch MeetControl.identify(name) {
             case .leave: return .call
             case .join, .request, .transfer: return .preview
+            case .micOn: return .micOn
+            case .micOff: return .micOff
             default: return nil
             }
         }
