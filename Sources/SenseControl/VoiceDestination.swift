@@ -20,12 +20,13 @@ struct VoiceDestination {
     }
 
     static func accepts(role: String, subrole: String?, enabled: Bool, writable: Bool,
-        terminal: Bool, secure: Bool) -> Bool {
+        terminal: Bool, secure: Bool, editable: Bool? = nil) -> Bool {
         guard !secure, enabled, subrole != "AXSecureTextField" else { return false }
+        guard terminal || writable || editable != false else { return false }
         switch role {
         case kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole: return true
-        case kAXGroupRole, "AXScrollArea": return writable || terminal
-        default: return writable
+        case kAXGroupRole, "AXScrollArea": return writable || editable == true || terminal
+        default: return writable || editable == true
         }
     }
 
@@ -54,8 +55,8 @@ struct VoiceDestination {
                 let role = AXRead.read(field, kAXRoleAttribute) as? String else { return false }
             return accepts(role: role, subrole: AXRead.read(field, kAXSubroleAttribute) as? String,
                 enabled: AXRead.read(field, kAXEnabledAttribute) as? Bool != false,
-                writable: direct || AXRead.read(field, "AXEditable") as? Bool == true,
-                terminal: terminal, secure: IsSecureEventInputEnabled())
+                writable: direct, terminal: terminal, secure: IsSecureEventInputEnabled(),
+                editable: AXRead.read(field, "AXEditable") as? Bool)
         }
         return VoiceDestination(isCurrent: current, insert: { text in
             guard !text.isEmpty, current() else { return false }

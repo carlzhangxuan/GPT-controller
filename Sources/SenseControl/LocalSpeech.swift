@@ -46,7 +46,7 @@ final class LocalSpeech {
 
     deinit { stream?.stop() }
 
-    private static func requestSpeech(_ completion: @escaping (Bool) -> Void) {
+    static func requestSpeech(_ completion: @escaping (Bool) -> Void) {
         guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil
         else { return completion(false) }
         switch SFSpeechRecognizer.authorizationStatus() {

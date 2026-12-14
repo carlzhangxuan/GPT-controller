@@ -17,11 +17,9 @@ enum VoiceAccess: Equatable {
     // dialog change focus halfway through a dictation gesture.
     static func request(_ done: @escaping () -> Void) {
         guard current == .setup else { return done() }
-        SFSpeechRecognizer.requestAuthorization { authorization in
-            DispatchQueue.main.async {
-                guard authorization == .authorized else { return done() }
-                MicrophoneCheck.requestAccess { _ in done() }
-            }
+        LocalSpeech.requestSpeech { allowed in
+            guard allowed else { return done() }
+            MicrophoneCheck.requestAccess { _ in done() }
         }
     }
 }

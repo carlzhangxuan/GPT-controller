@@ -190,6 +190,8 @@ final class VoiceInputTests: XCTestCase {
                 enabled: enabled, writable: writable, terminal: terminal, secure: secure)
         }
         XCTAssertTrue(accepts("AXTextArea"))
+        XCTAssertFalse(VoiceDestination.accepts(role: "AXTextArea", subrole: nil, enabled: true,
+            writable: false, terminal: false, secure: false, editable: false))
         XCTAssertTrue(accepts("AXGroup", terminal: true))
         XCTAssertTrue(accepts("AXScrollArea", writable: true))
         XCTAssertFalse(accepts("AXGroup"))
