@@ -203,13 +203,24 @@ struct GlobalSettings: View {
                     shortcut("Open Overview", gesture: "Press", selection: $service.prefs.globalShortcuts.openPanel,
                         other: shortcuts.wheel)
                 }
-                Group {
-                    if let wheel = shortcuts.wheel {
-                        Text("Hold \(wheel.name) for 0.45 seconds, choose with the D-pad or left stick, then release to switch profiles.")
-                    } else {
-                        Text("Assign a button to switch profiles with the D-pad or left stick.")
+                HStack(spacing: 12) {
+                    Text("Wheel stick").fontWeight(.medium).frame(width: 144, alignment: .leading)
+                    Picker("Wheel stick", selection: $service.prefs.globalShortcuts.wheelStick) {
+                        ForEach(WheelStick.allCases, id: \.self) { mode in
+                            Text(mode.rawValue.capitalized).tag(mode)
+                        }
                     }
-                }.font(.callout).foregroundStyle(.secondary)
+                    .labelsHidden().pickerStyle(.segmented).frame(width: 186)
+                    .disabled(shortcuts.wheel == nil)
+                    .help("Choose which stick can select a profile. The D-pad always works.")
+                    Group {
+                        if let wheel = shortcuts.wheel {
+                            Text("Hold \(wheel.name) for 0.45 s. Use the D-pad or stick, then release.")
+                        } else {
+                            Text("Assign a Profile wheel button to enable selection.")
+                        }
+                    }.font(.callout).foregroundStyle(.secondary)
+                }
             }
         }
     }

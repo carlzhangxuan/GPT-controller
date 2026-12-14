@@ -536,8 +536,9 @@ final class Service: ObservableObject {
     }
     func stick(_ isLeft: Bool, _ stick: Stick) {
         display.stick(isLeft, stick)
-        if wheel.trigger != nil {
-            if isLeft, wheel.leftStick(stick) == .redraw { updateWheel(wheel) }
+        let effect = wheel.stick(isLeft: isLeft, stick)
+        if effect != .passThrough {
+            if effect == .redraw { updateWheel(wheel) }
             return
         }
         if isLeft {

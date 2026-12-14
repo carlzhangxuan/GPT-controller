@@ -6,8 +6,9 @@ import SwiftUI
 final class ProfileWheelOverlay {
     private var panel: NSPanel?
 
-    func show(current: ControlSelection, highlighted: ControlSelection?, trigger: PadKey, offKey: PadKey) {
-        let view = ProfileWheelView(current: current, highlighted: highlighted, trigger: trigger, offKey: offKey)
+    func show(current: ControlSelection, highlighted: ControlSelection?, trigger: PadKey, offKey: PadKey, wheelStick: WheelStick) {
+        let view = ProfileWheelView(current: current, highlighted: highlighted, trigger: trigger,
+            offKey: offKey, wheelStick: wheelStick)
         if let host = panel?.contentView as? NSHostingView<ProfileWheelView> {
             host.rootView = view
         } else {
@@ -48,6 +49,7 @@ struct ProfileWheelView: View {
     let highlighted: ControlSelection?
     let trigger: PadKey
     let offKey: PadKey
+    let wheelStick: WheelStick
 
     private var hint: String {
         guard let highlighted, highlighted != current else {
@@ -84,7 +86,7 @@ struct ProfileWheelView: View {
             VStack(spacing: 6) {
                 Text(hint).font(.headline)
                 HStack(spacing: 10) {
-                    Label("D-pad or left stick to choose", systemImage: "dpad.fill")
+                    Label("\(wheelStick.directions) to choose", systemImage: "dpad.fill")
                     Text("·")
                     Text("\(offKey.name)  Off").fontWeight(.semibold)
                 }.font(.callout).foregroundStyle(.secondary)

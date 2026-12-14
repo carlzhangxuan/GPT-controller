@@ -183,8 +183,14 @@ struct ChatKeymap {
             .filter { !$0.isWhitespace && $0 != "+" }
         }
         if let title = prefs.globalShortcuts.title(for: key) {
-            let aliases = key == prefs.globalShortcuts.wheel
-                ? "hold switch profiles d-pad left stick" : "press show panel sense control"
+            let aliases: String
+            if key == prefs.globalShortcuts.wheel {
+                let stick = prefs.globalShortcuts.wheelStick
+                let names = stick == .both ? "left stick right stick both sticks" : stick.rawValue + " stick"
+                aliases = "hold switch profiles d-pad wheel stick " + names
+            } else {
+                aliases = "press show panel sense control"
+            }
             let term = normalize(query)
             return term.isEmpty || [title, "global", aliases, key.name, key.rawValue, key == .cross ? "x" : ""]
                 .contains { normalize($0).contains(term) }

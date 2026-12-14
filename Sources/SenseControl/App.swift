@@ -58,7 +58,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
                 return
             }
             self.profileWheel.show(current: self.service.prefs.controlSelection, highlighted: wheel.highlighted,
-                trigger: trigger, offKey: self.service.prefs.globalShortcuts.offKey)
+                trigger: trigger, offKey: self.service.prefs.globalShortcuts.offKey, wheelStick: wheel.wheelStick)
         }
         service.start()
         updates.start(item: item)
