@@ -1,11 +1,29 @@
 import ControllerCore
 
+enum WheelStick: String, Codable, CaseIterable {
+    case left, right, both
+
+    var directions: String {
+        switch self {
+        case .left: return "D-pad or left stick"
+        case .right: return "D-pad or right stick"
+        case .both: return "D-pad or either stick"
+        }
+    }
+}
+
 /// Stored once per Mac, outside the portable per-application mapping files.
 struct GlobalShortcuts: Equatable, Codable {
     // Reserve all four directions for the wheel itself.
     static let availableKeys = PadKey.allCases.filter { ![.up, .down, .left, .right].contains($0) }
     private var wheelKey: PadKey? = .l1
     private var panelKey: PadKey? = .options
+    // 1.21.0 and earlier stored only the two button assignments.
+    private var selectedWheelStick: WheelStick?
+    var wheelStick: WheelStick {
+        get { selectedWheelStick ?? .left }
+        set { selectedWheelStick = newValue == .left ? nil : newValue }
+    }
 
     var wheel: PadKey? {
         get { wheelKey.flatMap { Self.availableKeys.contains($0) ? $0 : nil } }
@@ -51,7 +69,9 @@ struct ProfileWheelInput {
     private(set) var highlighted: ControlSelection?
     private var serial: UInt64 = 0
     private var consumed = Set<PadKey>()
-    private var stickSector: ControlSelection?
+    private(set) var wheelStick: WheelStick = .left
+    // Each stick must rearm independently so a held stick cannot override a newer choice.
+    private var stickSectors: [WheelStick: ControlSelection] = [:]
 
     mutating func button(_ key: PadKey, down: Bool, shortcuts: GlobalShortcuts, canSwitch: Bool) -> Effect {
         if !down {
@@ -72,6 +92,7 @@ struct ProfileWheelInput {
             guard canSwitch else { return .consumed }
             serial &+= 1
             trigger = key
+            wheelStick = shortcuts.wheelStick
             return .arm(serial)
         }
         guard trigger != nil else { return .passThrough }
@@ -92,19 +113,21 @@ struct ProfileWheelInput {
         return true
     }
 
-    mutating func leftStick(_ value: Stick) -> Effect {
+    mutating func stick(isLeft: Bool, _ value: Stick) -> Effect {
         guard trigger != nil else { return .passThrough }
+        let side: WheelStick = isLeft ? .left : .right
+        guard wheelStick == .both || wheelStick == side else { return .consumed }
         let x = abs(value.x), y = abs(value.y)
         guard x.isFinite, y.isFinite else { return .consumed }
         // Returning to center rearms the stick without losing a selection.
         // A narrow diagonal gap prevents flicker and preserves D-pad input.
-        if max(x, y) < 0.30 { stickSector = nil }
+        if max(x, y) < 0.30 { stickSectors[side] = nil }
         guard max(x, y) >= 0.55, abs(x - y) >= 0.10 else { return .consumed }
         let sector: ControlSelection = x > y
             ? (value.x > 0 ? .googleMeet : .appleMusic)
             : (value.y > 0 ? .chatGPT : .voiceInput)
-        guard sector != stickSector else { return .consumed }
-        stickSector = sector
+        guard sector != stickSectors[side] else { return .consumed }
+        stickSectors[side] = sector
         return select(sector)
     }
 
@@ -118,7 +141,7 @@ struct ProfileWheelInput {
         trigger = nil
         visible = false
         highlighted = nil
-        stickSector = nil
+        stickSectors.removeAll(keepingCapacity: true)
     }
 
     mutating func reset(held: Set<PadKey>) {

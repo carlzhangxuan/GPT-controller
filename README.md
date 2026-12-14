@@ -7,7 +7,7 @@ Manage your DualSense, keyboard, mouse, [microphone and headphones](GUIDE.md#che
 - **General Input** — Hold **R2** to dictate into the focused app in Chinese, English or Japanese. **×** presses Return.
 - **[Apple Music](GUIDE.md#apple-music)** — Press **R3** to open Music, **×** to play or pause and **←/→** to change tracks.
 
-Hold **L1**, choose a [profile](GUIDE.md#select-a-profile) with the D-pad or left stick and release to switch. Press **Options** to open Overview. Both work with the window closed and in **Off**.
+Hold **L1**, choose a [profile](GUIDE.md#select-a-profile) with the D-pad or your preferred stick and release to switch. Press **Options** to open Overview. Both work with the window closed and in **Off**.
 
 [<img src="Assets/Sense-control.webp" width="560" alt="DualSense R2 voice controls in ChatGPT and Google Meet">](https://github.com/carlzhangxuan/GPT-controller/releases/download/v1.9.3/Sense-control.mp4)
 

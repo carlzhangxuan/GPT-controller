@@ -30,6 +30,43 @@ final class GlobalShortcutsTests: XCTestCase {
         XCTAssertEqual(restored.activeAction(for: .options), .steer)
     }
 
+    func testLegacyWheelSettingsKeepCustomAndDisabledButtons() throws {
+        let decoder = JSONDecoder()
+        let legacy = Data(#"{"wheelKey":"r2","panelKey":"square"}"#.utf8)
+        var shortcuts = try decoder.decode(GlobalShortcuts.self, from: legacy)
+        XCTAssertEqual(shortcuts.wheel, .r2)
+        XCTAssertEqual(shortcuts.openPanel, .square)
+        XCTAssertEqual(shortcuts.wheelStick, .left)
+        let disabled = try decoder.decode(GlobalShortcuts.self, from: Data("{}".utf8))
+        XCTAssertNil(disabled.wheel)
+        XCTAssertNil(disabled.openPanel)
+        XCTAssertEqual(disabled.wheelStick, .left)
+        for mode in [WheelStick.right, .both, .left] {
+            shortcuts.wheelStick = mode
+            let data = try JSONEncoder().encode(shortcuts)
+            XCTAssertEqual(try decoder.decode(GlobalShortcuts.self, from: data), shortcuts)
+        }
+    }
+
+    func testWheelStickFollowsEveryProfileAndStaysOutOfProfileExports() throws {
+        var prefs = Preferences()
+        let map = ChatKeymap()
+        for profile in ApplicationProfile.allCases {
+            prefs.application = profile
+            let portable = try prefs.exportActiveProfile()
+            prefs.globalShortcuts.wheelStick = .right
+            XCTAssertTrue(map.matches("right stick", key: .l1, prefs: prefs))
+            XCTAssertFalse(map.matches("left stick", key: .l1, prefs: prefs))
+            prefs.globalShortcuts.wheelStick = .both
+            prefs = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs))
+            XCTAssertTrue(map.matches("left stick", key: .l1, prefs: prefs))
+            XCTAssertTrue(map.matches("right stick", key: .l1, prefs: prefs))
+            XCTAssertEqual(try prefs.exportActiveProfile(), portable)
+            try prefs.importActiveProfile(portable)
+            XCTAssertEqual(prefs.globalShortcuts.wheelStick, .both)
+        }
+    }
+
     func testDefaultsLeaveBothGlobalButtonsFreeInAllProfiles() {
         var prefs = Preferences()
         for profile in ApplicationProfile.allCases {
@@ -145,23 +182,60 @@ final class ProfileWheelInputTests: XCTestCase {
         let id = try begin()
         XCTAssertTrue(input.reveal(id))
         for value in [Stick(x: 0.3, y: -0.2), Stick(x: .nan), Stick(x: 0.70, y: 0.71)] {
-            XCTAssertEqual(input.leftStick(value), .consumed)
+            XCTAssertEqual(input.stick(isLeft: true, value), .consumed)
             XCTAssertNil(input.highlighted)
         }
-        XCTAssertEqual(input.leftStick(Stick(x: -0.8)), .redraw)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -0.8)), .redraw)
         XCTAssertEqual(input.highlighted, .appleMusic)
         XCTAssertEqual(press(.down), .redraw)
-        XCTAssertEqual(input.leftStick(Stick(x: -0.9)), .consumed)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -0.9)), .consumed)
         XCTAssertEqual(input.highlighted, .voiceInput)
-        XCTAssertEqual(input.leftStick(Stick()), .consumed)
-        XCTAssertEqual(input.leftStick(Stick(y: 1)), .redraw)
+        XCTAssertEqual(input.stick(isLeft: true, Stick()), .consumed)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(y: 1)), .redraw)
         XCTAssertEqual(input.highlighted, .chatGPT)
-        XCTAssertEqual(input.leftStick(Stick(y: -1)), .redraw)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(y: -1)), .redraw)
         XCTAssertEqual(input.highlighted, .voiceInput)
-        XCTAssertEqual(input.leftStick(Stick(x: 1)), .redraw)
-        XCTAssertEqual(input.leftStick(Stick()), .consumed)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: 1)), .redraw)
+        XCTAssertEqual(input.stick(isLeft: true, Stick()), .consumed)
         XCTAssertEqual(press(.l1, down: false), .dismiss(.googleMeet))
-        XCTAssertEqual(input.leftStick(Stick(y: 1)), .passThrough)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(y: 1)), .passThrough)
+    }
+
+    func testOnlyConfiguredStickSelectsFromArmUntilRelease() throws {
+        shortcuts.wheelStick = .right
+        let id = try begin()
+        shortcuts.wheelStick = .left
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: 1)), .consumed)
+        XCTAssertNil(input.highlighted)
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: -1)), .consumed)
+        XCTAssertTrue(input.reveal(id))
+        XCTAssertEqual(input.highlighted, .voiceInput)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -1)), .consumed)
+        XCTAssertEqual(press(.l1, down: false), .dismiss(.voiceInput))
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: 1)), .passThrough)
+
+        let next = try begin()
+        XCTAssertTrue(input.reveal(next))
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: 1)), .consumed)
+        XCTAssertNil(input.highlighted)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: 1)), .redraw)
+        XCTAssertEqual(press(.l1, down: false), .dismiss(.googleMeet))
+    }
+
+    func testBothSticksLatchIndependentlyAndRespectDPad() throws {
+        shortcuts.wheelStick = .both
+        let id = try begin()
+        XCTAssertTrue(input.reveal(id))
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -1)), .redraw)
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: 1)), .redraw)
+        XCTAssertEqual(press(.down), .redraw)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -0.9)), .consumed)
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: 0.9)), .consumed)
+        XCTAssertEqual(input.highlighted, .voiceInput)
+        XCTAssertEqual(input.stick(isLeft: false, Stick()), .consumed)
+        XCTAssertEqual(input.stick(isLeft: true, Stick(x: -0.8)), .consumed)
+        XCTAssertEqual(input.stick(isLeft: false, Stick(y: 1)), .redraw)
+        XCTAssertEqual(press(.l1, down: false), .dismiss(.chatGPT))
     }
 
     func testNoDirectionAndInterruptedHoldsNeverCommit() throws {
@@ -219,10 +293,19 @@ final class GlobalShortcutServiceTests: XCTestCase {
         }
     }
 
+    func testVirtualRightStickCommitsOnReleaseFromOff() throws {
+        try checkVirtualWheel(using: .right)
+    }
+
     func testVirtualControllerHoldFromOffThenStickAndDPadSwitchOnlyOnce() throws {
+        try checkVirtualWheel(using: .left)
+    }
+
+    private func checkVirtualWheel(using mode: WheelStick) throws {
         _ = NSApplication.shared
         var p = Preferences()
         p.controlSelection = .off
+        p.globalShortcuts.wheelStick = mode
         var saved = [ControlSelection]()
         let service = Service(preferences: p, save: { saved.append($0.controlSelection) })
         let pad = GCController.withExtendedGamepad()
@@ -242,11 +325,18 @@ final class GlobalShortcutServiceTests: XCTestCase {
         }
         profile.leftShoulder.setValue(1)
         wait(for: [shown], timeout: 2)
-        profile.leftThumbstick.setValueForXAxis(-1, yAxis: 0)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
-        XCTAssertEqual(highlight, .appleMusic)
-        profile.rightThumbstick.setValueForXAxis(1, yAxis: 0)
-        profile.dpad.up.setValue(1)
+        if mode == .right {
+            profile.leftThumbstick.setValueForXAxis(-1, yAxis: 0)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+            XCTAssertNil(highlight)
+            profile.rightThumbstick.setValueForXAxis(0, yAxis: 1)
+        } else {
+            profile.leftThumbstick.setValueForXAxis(-1, yAxis: 0)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+            XCTAssertEqual(highlight, .appleMusic)
+            profile.rightThumbstick.setValueForXAxis(1, yAxis: 0)
+            profile.dpad.up.setValue(1)
+        }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
         XCTAssertEqual(highlight, .chatGPT)
         XCTAssertTrue(saved.isEmpty)

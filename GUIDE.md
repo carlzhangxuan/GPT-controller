@@ -16,11 +16,13 @@ New installations start with **General Input**, the system-wide profile. Upgrade
 
 ### Controller shortcuts
 
-Close the window and leave Sense Control running in the menu bar. Hold **L1** for 0.45 seconds to show the wheel over the current app. Choose a direction with the D-pad or left stick, then release **L1** to switch. Release without choosing to keep the current profile. A checkmark identifies the active profile. The wheel leaves focus in the current app.
+Close the window and leave Sense Control running in the menu bar. Hold **L1** for 0.45 seconds to show the wheel over the current app. Use the D-pad or your chosen stick, then release **L1** to switch. Release without choosing to keep the current profile. A checkmark identifies the active profile. The wheel leaves focus in the current app.
 
 | ↑ | → | ↓ | ← | ○ |
 | --- | --- | --- | --- | --- |
 | ChatGPT | Google Meet | General Input | Apple Music | Off |
+
+In **Global Settings → General → Controller shortcuts**, set **Wheel stick** to **Left** (default), **Right** or **Both**. With **Both**, either stick can choose a profile. Centering a stick keeps the highlight. The D-pad works in all three modes. This setting only affects the wheel.
 
 Press **Options** to bring up **Overview**. In **Global Settings → General → Controller shortcuts**, change either button or choose **None** to release it. Picking the other shortcut’s button swaps the two. The four directions stay available for navigation. If **○** is reserved, the wheel shows a different button for Off.
 
