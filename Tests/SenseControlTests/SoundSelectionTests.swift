@@ -69,14 +69,22 @@ final class SoundSelectionTests: XCTestCase {
         XCTAssertEqual(outputs.selected, jack)
     }
 
-    func testSoundAvailableWithOnlyAnOutputExceptInAppleMusic() {
+    func testOutputOnlyEnablesSpeakerAndRetainsSoundTestsOutsideAppleMusic() {
         let snapshot = InputSnapshot(audioOutputName: jack.name)
         for profile in [ApplicationProfile.chatGPT, .googleMeet, .voiceInput] {
-            XCTAssertEqual(profile.availableInputs(in: snapshot, controller: false, microphone: false), [.microphone])
+            XCTAssertEqual(profile.availableInputs(in: snapshot, controller: false, microphone: false),
+                [.microphone, .speaker])
         }
-        XCTAssertTrue(ApplicationProfile.appleMusic.availableInputs(
-            in: snapshot, controller: false, microphone: false).isEmpty)
+        XCTAssertEqual(ApplicationProfile.appleMusic.availableInputs(
+            in: snapshot, controller: false, microphone: false), [.speaker])
         XCTAssertTrue(InputSnapshot().available(controller: false, microphone: false).isEmpty)
+    }
+
+    func testMicrophoneAloneDoesNotEnableSpeaker() {
+        let snapshot = InputSnapshot()
+        XCTAssertEqual(snapshot.available(controller: false, microphone: true), [.microphone])
+        XCTAssertTrue(ApplicationProfile.appleMusic.availableInputs(
+            in: snapshot, controller: false, microphone: true).isEmpty)
     }
 
     private final class Player: TonePlayer {

@@ -148,3 +148,44 @@ final class SpeakerRouter: ObservableObject {
         return true
     }
 }
+
+struct SpeakerOption {
+    let choice: SpeakerChoice
+    let label: String
+    let profile: ApplicationProfile?
+    let selected: Bool
+    let available: Bool
+    let startsDevices: Bool
+}
+
+extension SpeakerRouter {
+    var outputName: String? {
+        if let current { return title(for: current) }
+        return devices.isEmpty ? nil : "Choose an output"
+    }
+
+    func title(for output: OutputDevice) -> String {
+        // Distinguish identically named devices without exposing hardware UIDs.
+        let matches = devices.filter { $0.speakerName == output.speakerName }.sorted { $0.id < $1.id }
+        guard matches.count > 1, let index = matches.firstIndex(of: output) else { return output.speakerName }
+        return "\(output.speakerName) (\(index + 1))"
+    }
+
+    func options(for profile: ApplicationProfile?) -> [SpeakerOption] {
+        let preference = choice(for: profile)
+        func row(_ value: SpeakerChoice, _ name: String, available: Bool = true, startsDevices: Bool = false) -> SpeakerOption {
+            SpeakerOption(choice: value, label: name, profile: profile, selected: preference == value,
+                available: available, startsDevices: startsDevices)
+        }
+        var items: [SpeakerOption] = []
+        if profile != nil { items.append(row(.global, "Use Global Setting")) }
+        items.append(row(.system, "Mac Default"))
+        if case .device(let token) = preference, device(token) == nil {
+            items.append(row(preference, "Saved output unavailable", available: false))
+        }
+        for (index, output) in devices.enumerated() {
+            items.append(row(.device(output.speakerID), title(for: output), startsDevices: index == 0))
+        }
+        return items
+    }
+}

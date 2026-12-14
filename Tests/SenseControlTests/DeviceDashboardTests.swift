@@ -16,13 +16,41 @@ final class DeviceDashboardTests: XCTestCase {
 
     func testRemovalPreservesOtherDevicesAndPicksAnAvailableInspector() {
         var inputs = InputSnapshot(keyboards: [keyboard], mice: [mouse, mouse],
-            cameras: [CameraChoice(id: "cam", name: "Camera")])
+            cameras: [CameraChoice(id: "cam", name: "Camera")], audioOutputName: "USB DAC")
         XCTAssertEqual(inputs.available(controller: true, microphone: true), InputKind.allCases)
         inputs.mice = []
         let available = inputs.available(controller: false, microphone: true)
-        XCTAssertEqual(available, [.keyboard, .microphone, .camera])
+        XCTAssertEqual(available, [.keyboard, .microphone, .speaker, .camera])
         XCTAssertEqual(InputKind.selection(.mouse, in: available), .keyboard)
         XCTAssertEqual(InputKind.selection(.camera, in: available), .camera)
+    }
+
+    func testSpeakerIsADeviceAndGlobalSettingButNotAMappingTarget() {
+        XCTAssertEqual(InputKind.allCases, [.controller, .keyboard, .mouse, .microphone, .speaker, .camera])
+        XCTAssertEqual(InputKind.speaker.rawValue, "Speaker")
+        XCTAssertEqual(SettingsSection.allCases.filter { $0 == .speaker }.count, 1)
+        XCTAssertEqual(SettingsSection.speaker.rawValue, InputKind.speaker.rawValue)
+        for profile in ApplicationProfile.allCases {
+            let bindable = profile.inputKinds.filter(\.supportsMapping)
+            XCTAssertEqual(bindable, [.controller, .keyboard, .mouse])
+            XCTAssertEqual(InputKind.selection(.speaker, in: bindable), .controller)
+        }
+    }
+
+    func testSpeakerSelectionSurvivesProfileSwitchUntilOutputDisconnects() {
+        var snapshot = InputSnapshot(keyboards: [keyboard], audioOutputName: "USB DAC")
+        var selection: InputKind? = .speaker
+        for profile in [ApplicationProfile.chatGPT, .appleMusic, .googleMeet, .voiceInput] {
+            let available = profile.availableInputs(in: snapshot, controller: false, microphone: true)
+            selection = InputKind.selection(selection, in: available)
+            XCTAssertEqual(selection, .speaker)
+        }
+        snapshot.audioOutputName = nil
+        for profile in ApplicationProfile.allCases {
+            let available = profile.availableInputs(in: snapshot, controller: false, microphone: true)
+            XCTAssertFalse(available.contains(.speaker))
+            XCTAssertEqual(InputKind.selection(selection, in: available), .keyboard)
+        }
     }
 
     func testNoHotkeysUntilAssignedAndUnavailableHardwareNeverClaimsEvents() {

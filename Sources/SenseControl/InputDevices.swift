@@ -1,5 +1,4 @@
 import Combine
-import CoreAudio
 import Foundation
 
 enum InputKind: String, CaseIterable, Identifiable {
@@ -7,15 +6,18 @@ enum InputKind: String, CaseIterable, Identifiable {
     case keyboard = "Keyboard"
     case mouse = "Mouse"
     case microphone = "Sound"
+    case speaker = "Speaker"
     case camera = "Camera"
 
     var id: String { rawValue }
+    var supportsMapping: Bool { self == .controller || self == .keyboard || self == .mouse }
     var symbol: String {
         switch self {
         case .controller: return "gamecontroller.fill"
         case .keyboard: return "keyboard.fill"
         case .mouse: return "computermouse.fill"
         case .microphone: return "waveform"
+        case .speaker: return "speaker.wave.2.fill"
         case .camera: return "video.fill"
         }
     }
@@ -40,6 +42,7 @@ struct InputSnapshot: Equatable {
             case .keyboard: return !keyboards.isEmpty
             case .mouse: return mice.contains { !$0.isReceiver }
             case .microphone: return microphone || audioOutputName != nil
+            case .speaker: return audioOutputName != nil
             case .camera: return !cameras.isEmpty
             }
         }
@@ -72,10 +75,7 @@ final class InputDevices: ObservableObject {
             let scanAll = full || knownReceivers != receivers
             let paired = BoltDevice.inventory(receivers: receivers, recheck: scanAll ? nil : previous)
             let next = InputSnapshot(keyboards: devices.keyboards + paired.keyboards, mice: physical + paired.mice,
-                cameras: CameraChoice.available(), receivers: !receivers.isEmpty,
-                audioOutputName: OutputDevice.defaultID.flatMap { id in
-                    AudioProperty(id, kAudioObjectPropertyName).string
-                })
+                cameras: CameraChoice.available(), receivers: !receivers.isEmpty)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.lastReceivers = receivers

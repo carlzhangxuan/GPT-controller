@@ -42,6 +42,30 @@ final class SpeakerRouterTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
     }
 
+    func testSpeakerRowTracksLiveOutputWithoutChangingSavedChoice() throws {
+        let route = router(try preferences())
+        route.activate(.chatGPT)
+        route.choose(.device(usb.speakerID), for: nil)
+        XCTAssertEqual(route.outputName, "USB DAC")
+        selected = pad.id
+        route.refresh()
+        XCTAssertEqual(route.outputName, "DualSense · USB")
+        XCTAssertEqual(route.choice(for: .chatGPT), .global)
+        XCTAssertEqual(route.effectiveChoice(for: .chatGPT), .device(usb.speakerID))
+        XCTAssertEqual(writes, [usb])
+    }
+
+    func testOutputsWithoutADefaultRemainSelectableUntilAllDisconnect() throws {
+        let route = router(try preferences())
+        selected = nil
+        route.refresh()
+        XCTAssertEqual(route.outputName, "Choose an output")
+        outputs = []
+        route.refresh()
+        XCTAssertNil(route.outputName)
+        XCTAssertTrue(writes.isEmpty)
+    }
+
     func testIndependentOverridesSurviveRestartAndFollowTheUIDInsteadOfTheDeviceID() throws {
         let defaults = try preferences()
         let original = router(defaults)

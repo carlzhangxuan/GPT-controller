@@ -88,6 +88,7 @@ struct SoundDevice<Port: SoundPort>: Identifiable, Equatable {
     let uid: String
     let name: String
     var isController = false
+    var transport: UInt32?
 
     private static var system: AudioObjectID { AudioObjectID(kAudioObjectSystemObject) }
     private static var defaultRoute: AudioProperty { AudioProperty(system, Port.defaultSelector) }
@@ -102,9 +103,9 @@ struct SoundDevice<Port: SoundPort>: Identifiable, Equatable {
                 let uid = AudioProperty(id, kAudioDevicePropertyDeviceUID).string,
                 let name = AudioProperty(id, kAudioObjectPropertyName).string
             else { return nil }
-            let controller = name.localizedCaseInsensitiveContains("DualSense") &&
-                AudioProperty(id, kAudioDevicePropertyTransportType).read(UInt32(0)) == kAudioDeviceTransportTypeUSB
-            return Self(id: id, uid: uid, name: name, isController: controller)
+            let transport = AudioProperty(id, kAudioDevicePropertyTransportType).read(UInt32(0))
+            let controller = name.localizedCaseInsensitiveContains("DualSense") && transport == kAudioDeviceTransportTypeUSB
+            return Self(id: id, uid: uid, name: name, isController: controller, transport: transport)
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

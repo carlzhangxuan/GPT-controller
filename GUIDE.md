@@ -28,13 +28,15 @@ These shortcuts take priority over all app profiles, including imported mappings
 
 Choose **Off** to pause app shortcuts, temporary desktop button mappings, lighting effects and transcription. The menu bar icon changes to a power symbol. Off stays selected across restarts, even with **Launch at login** enabled. Use **Resume** in Overview to return to your last profile or choose a different one. Your assignments and lighting preferences stay saved.
 
-In **Overview**, check that the device is connected and Accessibility is allowed. Use **Mapping** to search for a button, action or shortcut. **Global Settings** holds shared settings and the default speaker. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
+The **Overview** sidebar shows device connections and Accessibility status. To manage access, open **Global Settings → General → macOS permissions → Accessibility**. Use **Mapping** to search for a button, action or shortcut. **Global Settings** holds shared settings and the default speaker. Switching profiles keeps startup, updates, permissions, keyboard lighting, controller lighting and thumbstick settings unchanged. Only ChatGPT currently uses the thumbsticks for pointer control.
 
 Each profile keeps its own controller, keyboard and mouse mappings. General Input works across apps when selected. ChatGPT, Google Meet and Apple Music use their own bindings, even if you have customized General Input.
 
 ### Choose a speaker
 
-Use **Speaker** at the bottom of the **Global Settings** sidebar to pick a shared output. The initial **Mac Default** leaves your Mac output alone. Every profile, including Apple Music, has a **Speaker** menu in its sidebar and in the menu bar.
+Open **Overview → Speaker** in any profile, including Apple Music. Choose an output on the right. The checkmark shows your saved preference. **In use** marks the device macOS is using now. The menu bar lets you change the current profile’s choice with the window closed.
+
+Use **Global Settings → Speaker** to choose the shared output. The initial **Mac Default** leaves your Mac output alone.
 
 - **Use Global Setting** inherits the shared choice.
 - **Mac Default** bypasses the shared choice for this profile.
@@ -44,12 +46,13 @@ Speaker changes the Mac output for **all apps following the system default**. Ap
 
 ## Input devices
 
-In **Overview**, Apple Music shows the controller, keyboard and mouse. Other profiles also show **Sound** and **Camera**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
+In **Overview**, Apple Music shows the controller, keyboard, mouse and speaker. Other profiles also show **Sound** and **Camera**. Select a connected device in the sidebar. Switch profiles to compare actions for that device. Click the profile’s **options** button above the device list to choose a dictation language or check a Meet tab, even without a controller. Missing devices are dimmed. Wake a sleeping peripheral and click the refresh arrow to check again. A USB receiver alone does not count as a connected mouse. Sense Control Pro checks compatible Logitech Bolt receivers for live device names and types.
 
 - **Controller** keeps your DualSense controls, light bar and button mappings.
 - **Keyboard** shows actions and shortcuts for the active profile. Choose **Map keys** to bind Control + Option + a key to an action. For example, assign ⌃⌥D to **Hold to dictate**, hold the chord while speaking and release to finish. Ordinary typing is unchanged.
 - **Mouse** supports middle click, Back and Forward. For mice using standard macOS events, set the side buttons to send Back and Forward in the vendor app if necessary.
 - **Sound** lets you [test a microphone or headphones](#check-your-microphone) before making either one the Mac default.
+- **Speaker** sets the [preferred output](#choose-a-speaker) for this profile.
 - **Camera** previews the selected camera locally after you click **Start preview**. Quality and mirroring affect the preview only. Switching away stops the preview. No video is recorded or shared.
 
 Keyboard and mouse bindings start at **System default** except in Apple Music. Each profile stores its own assignments. Keyboard shortcuts and standard mouse buttons apply across devices on this Mac. For example, the same side button can start dictation in General Input and hold the mic open in Meet.

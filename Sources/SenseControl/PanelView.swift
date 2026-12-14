@@ -193,7 +193,8 @@ struct PanelView: View {
             Group {
                 switch service.tab {
                 case 2:
-                    GlobalSettings(service: service, devices: service.inputs, updates: updates, section: $settingsSection)
+                    GlobalSettings(service: service, devices: service.inputs, speakers: service.speakers,
+                        updates: updates, section: $settingsSection)
                 case _ where !prefs.enabled:
                     ContentUnavailableView {
                         Label("Sense Control is off", systemImage: "power")
@@ -209,7 +210,8 @@ struct PanelView: View {
                         refresh: service.refreshMeet)
                 default:
                     DeviceDashboard(service: service, devices: service.inputs, microphone: service.microphone,
-                        selected: $selectedInput, settings: openSettings, application: { applicationPicker },
+                        speakers: service.speakers, selected: $selectedInput, settings: openSettings,
+                        application: { applicationPicker },
                         controller: { overview }, mapping: { mapping })
                         .id(prefs.application)
                 }
@@ -404,7 +406,7 @@ struct PanelView: View {
                             Label("Mac default input", systemImage: "mic").font(.headline)
                             Spacer()
                             Button("Sound") { selectedInput = .microphone }
-                                .disabled(service.microphone.input == nil && service.inputs.current.audioOutputName == nil)
+                                .disabled(service.microphone.input == nil && service.speakers.devices.isEmpty)
                         }
                         Text(service.microphone.input?.name ?? "No microphone connected").foregroundStyle(.secondary)
                     }
