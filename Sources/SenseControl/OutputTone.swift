@@ -4,7 +4,17 @@ import Foundation
 
 protocol TonePlayer: AnyObject {
     func start(_ device: OutputDevice, completion: @escaping (Bool) -> Void)
+    func start(_ device: OutputDevice, level: @escaping (Double, Double) -> Void,
+               completion: @escaping (Bool) -> Void)
     func stop()
+}
+
+extension TonePlayer {
+    // Players that only report completion can still perform the output check.
+    func start(_ device: OutputDevice, level: @escaping (Double, Double) -> Void,
+               completion: @escaping (Bool) -> Void) {
+        start(device, completion: completion)
+    }
 }
 
 /// The HAL callback and progress checks share one serial queue. All device
@@ -14,11 +24,21 @@ final class OutputTone: TonePlayer {
     private var cancellation: DispatchSemaphore?
 
     func start(_ device: OutputDevice, completion: @escaping (Bool) -> Void) {
+        start(device, level: { _, _ in }, completion: completion)
+    }
+
+    func start(_ device: OutputDevice, level: @escaping (Double, Double) -> Void,
+               completion: @escaping (Bool) -> Void) {
         stop()
         let token = DispatchSemaphore(value: 0)
         cancellation = token
         work.async { [weak self] in
-            let sent = Self.play(device, cancel: token)
+            let sent = Self.play(device, cancel: token) { rms, peak in
+                DispatchQueue.main.async { [weak self] in
+                    guard self?.cancellation === token else { return }
+                    level(rms, peak)
+                }
+            }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.cancellation === token else { return }
                 self.cancellation = nil
@@ -34,7 +54,8 @@ final class OutputTone: TonePlayer {
 
     deinit { cancellation?.signal() }
 
-    private static func play(_ device: OutputDevice, cancel: DispatchSemaphore) -> Bool {
+    private static func play(_ device: OutputDevice, cancel: DispatchSemaphore,
+                             level: (Double, Double) -> Void) -> Bool {
         guard cancel.wait(timeout: .now()) == .timedOut, device.isCurrentDevice else { return false }
         let id = device.id
         func output(_ selector: AudioObjectPropertySelector) -> AudioProperty {
@@ -66,9 +87,13 @@ final class OutputTone: TonePlayer {
         defer { AudioDeviceStop(id, procID) }
 
         let deadline = DispatchTime.now() + 5
-        while cancel.wait(timeout: .now() + .milliseconds(60)) == .timedOut {
+        while cancel.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
             guard DispatchTime.now() < deadline, device.isCurrentDevice else { return false }
-            if let done = renderQueue.sync(execute: { tone.result }) { return done }
+            // Snapshot scalar sums on the existing render queue. Convert to dBFS
+            // and enqueue UI updates here, outside the HAL callback.
+            let (done, window) = renderQueue.sync { (tone.result, tone.takeWindow()) }
+            if let (rms, peak) = window.levels { level(rms, peak) }
+            if let done { return done }
         }
         return false
     }
@@ -93,6 +118,21 @@ final class OutputTone: TonePlayer {
     }
 }
 
+/// Digital samples supplied to HAL, before the output device applies its gain.
+/// Include silent frames in each channel's RMS. Mono uses a single accumulator.
+struct ToneWindow {
+    var frames = 0
+    var leftEnergy = 0.0
+    var rightEnergy = 0.0
+    var peak = 0.0
+
+    var levels: (rms: Double, peak: Double)? {
+        guard frames > 0 else { return nil }
+        let rms = sqrt(max(leftEnergy, rightEnergy) / Double(frames))
+        return (LevelWindow.db(rms), LevelWindow.db(peak))
+    }
+}
+
 /// HAL stream channel numbers are one-based. Render only the selected pair,
 /// including silent lead-in, 50 ms ramps and trailing silence for device latency.
 final class StereoTone {
@@ -104,6 +144,13 @@ final class StereoTone {
     private let section: Int
     private var cursor = 0
     private(set) var result: Bool?
+    private var window = ToneWindow()
+
+    // Accessed serially with render().
+    func takeWindow() -> ToneWindow {
+        defer { window = ToneWindow() }
+        return window
+    }
 
     init?(formats: [AudioStreamBasicDescription], preferred: [UInt32], dualSense: Bool, decibels: Float?) {
         guard let rate = formats.first?.mSampleRate, (8000...384000).contains(rate),
@@ -154,6 +201,8 @@ final class StereoTone {
                 Int(buffer.mDataByteSize) == frames * 4 * layout[i]
             else { result = false; return }
         }
+        var measured = window
+        measured.frames += frames
         var first = 1
         for i in layout.indices {
             let width = layout[i]
@@ -168,10 +217,16 @@ final class StereoTone {
                 let ramp = min(1, Double(min(position, tail)) / (0.05 * rate))
                 let frequency = index < section ? 440.0 : 660.0
                 let sample = sin(2 * .pi * frequency * Double(position) / rate)
-                samples[frame * width + channel] = peak * Float(ramp * sample)
+                let value = peak * Float(ramp * sample)
+                samples[frame * width + channel] = value
+                let amplitude = Double(value)
+                measured.peak = max(measured.peak, abs(amplitude))
+                if first + channel == left { measured.leftEnergy += amplitude * amplitude }
+                else { measured.rightEnergy += amplitude * amplitude }
             }
             first += width
         }
+        window = measured
         cursor += frames
         if cursor >= 2 * section { result = true }
     }

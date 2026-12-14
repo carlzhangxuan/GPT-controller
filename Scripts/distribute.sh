@@ -40,6 +40,8 @@ fi
 
 mkdir "$tmp/src" "$tmp/image" "$tmp/artifacts"
 git archive HEAD | tar -x -C "$tmp/src"
+source "$tmp/src/Scripts/Signing.sh"
+sense_pin=
 plist="$tmp/src/Assets/Info.plist"
 version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 build=$(plutil -extract CFBundleVersion raw "$plist")
@@ -49,7 +51,7 @@ name="Sense-control-$version-macOS-arm64"
 if [[ $mode == rehearse ]]; then
   name="$name-REHEARSAL"
   base=https://example.invalid/sense-control
-  identity=-
+  sense_sign_args=(--sign -)
   timestamp=--timestamp=none
   # One throwaway seed. Never access the maintainer's Keychain in this mode.
   public=$(umask 077; swift -e '
@@ -64,10 +66,10 @@ if [[ $mode == rehearse ]]; then
   plutil -insert SUEnableAutomaticChecks -bool NO "$plist"
 else
   if [[ $mode == release ]]; then
-    identity=$DEVELOPER_ID
+    sense_sign_args=(--sign "$DEVELOPER_ID")
     timestamp=--timestamp
   else
-    identity=-
+    sense_configure_signing "$mode"
     timestamp=--timestamp=none
   fi
   key=(--account "$account")
@@ -106,7 +108,7 @@ otool -L "$app/Contents/MacOS/SenseControl" | grep -F '@rpath/Sparkle.framework/
 sign() {
   # Ad hoc builds have no signing team for hardened runtime library validation.
   if [[ $mode == release ]]; then set -- --options runtime "$@"; fi
-  codesign --force --sign "$identity" "$timestamp" "$@"
+  codesign --force "${sense_sign_args[@]}" "$timestamp" "$@"
 }
 sign --preserve-metadata=entitlements "$fw/Versions/B/XPCServices/Downloader.xpc"
 for component in XPCServices/Installer.xpc Autoupdate Updater.app; do
@@ -115,6 +117,7 @@ done
 sign "$fw"
 sign --entitlements "$tmp/src/Assets/Direct.entitlements" "$app"
 codesign --verify --strict --deep "$app"
+sense_check_signing "$app"
 
 notarize() {
   xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --output-format plist > "$tmp/result.plist"
@@ -134,6 +137,7 @@ if [[ $mode == github || $mode == local ]]; then
   ditto -c -k --norsrc --keepParent "$app" "$package"
   ditto -x -k "$package" "$tmp/unpacked"
   codesign --verify --deep --strict "$tmp/unpacked/Sense control.app"
+  sense_check_signing "$tmp/unpacked/Sense control.app"
   if [[ $mode == local ]]; then
     shasum -a 256 "$package" > SHA256SUMS.txt
     mkdir -p "$dest"
@@ -146,7 +150,7 @@ else
   ln -s /Applications "$tmp/image/Applications"
   package="$name.dmg"
   hdiutil create -volname "Sense control" -srcfolder "$tmp/image" -format UDZO -o "$package"
-  codesign --force --sign "$identity" "$timestamp" "$package"
+  codesign --force "${sense_sign_args[@]}" "$timestamp" "$package"
   if [[ $mode == release ]]; then
     notarize "$package" "$package"
     spctl --assess --type open --context context:primary-signature --verbose "$package"

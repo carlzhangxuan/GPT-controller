@@ -37,6 +37,46 @@ final class DeviceDashboardTests: XCTestCase {
         }
     }
 
+    func testGlobalSettingsMirrorDeviceOrderAndIncludeAllSixCategories() {
+        let snapshot = InputSnapshot(
+            keyboards: [DesktopHID(id: "USB:0b05:1b3f", name: "ROG Azoth Extreme", transport: "USB", isReceiver: false)],
+            mice: [DesktopHID(id: "Bluetooth:046d:0001", name: "MX Master 4", transport: "Bluetooth", isReceiver: false)],
+            cameras: [CameraChoice(id: "cam", name: "Camera")], audioOutputName: "USB DAC")
+        let sections = SettingsSection.available(in: snapshot, controller: true, microphone: true, speaker: .system)
+        XCTAssertEqual(sections, [.general, .controller, .keyboard, .mouse, .sound, .speaker, .camera])
+        XCTAssertEqual(sections, SettingsSection.allCases)
+        XCTAssertEqual(sections.dropFirst().map(\.rawValue), InputKind.allCases.map(\.rawValue))
+        XCTAssertEqual(SettingsSection.sound.symbol, InputKind.microphone.symbol)
+        XCTAssertEqual(SettingsSection.camera.symbol, InputKind.camera.symbol)
+    }
+
+    func testGlobalSoundTracksLiveInputAndOutputSeparatelyFromSpeakerPreference() {
+        var snapshot = InputSnapshot()
+        func sections(mic: Bool = false, speaker: SpeakerChoice = .system) -> [SettingsSection] {
+            SettingsSection.available(in: snapshot, controller: false, microphone: mic, speaker: speaker)
+        }
+        XCTAssertEqual(sections(), [.general])
+        XCTAssertEqual(sections(mic: true), [.general, .sound])
+        snapshot.audioOutputName = "USB DAC"
+        XCTAssertEqual(sections(), [.general, .sound, .speaker])
+        snapshot.audioOutputName = nil
+        XCTAssertEqual(sections(speaker: .device("unplugged")), [.general, .speaker])
+        XCTAssertEqual(sections(), [.general])
+    }
+
+    func testGlobalCameraTracksHotPlugIndependentlyOfProfileAndUnsupportedPeripherals() {
+        var snapshot = InputSnapshot(keyboards: [keyboard], mice: [mouse])
+        func sections() -> [SettingsSection] {
+            SettingsSection.available(in: snapshot, controller: true, microphone: false, speaker: .system)
+        }
+        XCTAssertEqual(sections(), [.general, .controller])
+        snapshot.cameras = [CameraChoice(id: "cam", name: "Camera")]
+        XCTAssertFalse(ApplicationProfile.appleMusic.inputKinds.contains(.camera))
+        XCTAssertEqual(sections(), [.general, .controller, .camera])
+        snapshot.cameras = []
+        XCTAssertEqual(sections(), [.general, .controller])
+    }
+
     func testSpeakerSelectionSurvivesProfileSwitchUntilOutputDisconnects() {
         var snapshot = InputSnapshot(keyboards: [keyboard], audioOutputName: "USB DAC")
         var selection: InputKind? = .speaker

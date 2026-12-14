@@ -1,9 +1,43 @@
 import CoreAudio
 import SwiftUI
 
+struct SoundCard: View {
+    @ObservedObject var service: Service
+
+    var body: some View {
+        Card {
+            HStack {
+                Label("Microphone & Output", systemImage: "waveform").font(.title2.weight(.semibold))
+                Spacer()
+                if service.prefs.application == .googleMeet && service.prefs.enabled && service.tab == 0 {
+                    Text(service.meetLink.micLabel).foregroundStyle(.secondary).font(.callout)
+                } else if service.phase != .idle {
+                    Label("Dictation in progress", systemImage: "waveform").foregroundStyle(.secondary)
+                }
+            }
+            AudioDeviceControls(check: service.microphone, outputCheck: service.outputCheck,
+                                monitor: service.monitor, busy: service.phase != .idle)
+        }
+    }
+}
+
+extension MeetLink {
+    var micLabel: String {
+        guard let current, current.identity == bound else { return "Meet mic unverified" }
+        switch current.stage {
+        case .preview: return "Meet preview · Not in call"
+        case .unavailable: return "Meet mic unverified"
+        case .ready, .captionsOff, .captionsUnknown:
+            guard let on = current.microphoneOn else { return "Meet mic unverified" }
+            return on ? "Meet mic on" : "Meet muted"
+        }
+    }
+}
+
 struct AudioDeviceControls: View {
     @ObservedObject var check: MicrophoneCheck
     @ObservedObject var outputCheck: OutputCheck
+    @ObservedObject var monitor: SoundMonitor
     let busy: Bool
 
     @State private var inputs = SoundSelection<InputPort>()
@@ -12,10 +46,10 @@ struct AudioDeviceControls: View {
     private var testing: Bool { check.running || outputCheck.running }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SoundRow(title: "Input", symbol: "mic.fill", selection: $inputs, locked: busy || testing)
-            MicrophonePanel(check: check, busy: busy, selected: inputs.selected, muted: inputs.levels?.muted == true)
-                .disabled(outputCheck.running)
+        VStack(alignment: .leading, spacing: 9) {
+            SoundRow(title: "Input", symbol: "mic.fill", selection: $inputs, locked: busy || testing, pinned: monitor.running)
+            MicrophonePanel(check: check, monitor: monitor, busy: busy, selected: inputs.selected,
+                            muted: inputs.levels?.muted == true, outputRunning: outputCheck.running)
             Spacer(minLength: 0)
             Divider()
             SoundRow(title: "Output", symbol: "headphones", selection: $outputs, locked: busy || testing)
@@ -23,7 +57,7 @@ struct AudioDeviceControls: View {
             Spacer(minLength: 0)
             Divider()
             HStack(spacing: 12) {
-                Text("Tests leave Mac defaults unchanged. Volume and mute affect the selected device.")
+                Text("Local levels only. Tests leave Mac defaults unchanged. Volume and mute affect all apps.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button("Sound settings") {
@@ -32,17 +66,19 @@ struct AudioDeviceControls: View {
             }
         }
         .onAppear { refresh() }
-        .onChange(of: check.input) { _, _ in inputs.refresh() }
+        .onChange(of: check.input) { _, _ in refresh() }
         .onChange(of: inputs.selected) { _, _ in check.clearResult() }
         .onChange(of: outputs.selected) { _, _ in outputCheck.cancel() }
         .onChange(of: busy) { _, busy in if busy { stopTests() } }
-        .onReceive(tick) { _ in if NSApp.isActive || testing { refresh() } }
+        .onReceive(tick) { _ in if NSApp.isActive || testing || monitor.running { refresh() } }
         .onDisappear { stopTests() }
     }
 
     private func refresh() {
         check.refresh()
         inputs.refresh()
+        if let watched = monitor.input, let device = inputs.devices.first(where: { $0.uid == watched.uid }),
+           inputs.selected?.id != device.id { inputs.choose(device.id) }
         outputs.refresh()
     }
 
@@ -68,19 +104,23 @@ struct AudioDeviceControls: View {
     }
 
     private var outputTest: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             Button {
                 if outputCheck.running { outputCheck.cancel() }
                 else if let target = outputs.selected { outputCheck.start(target) }
             } label: {
                 Label(outputCheck.running ? "Stop" : "Test output",
                     systemImage: outputCheck.running ? "stop.fill" : "speaker.wave.2.fill")
-                    .frame(width: 104)
+                    .frame(width: 110)
             }
             .disabled(!outputCheck.running && (outputs.selected == nil || outputs.levels?.volume == 0
                 || outputs.levels?.muted == true || check.running || busy))
-            Text(outputHint).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(height: 72)
+            VStack(alignment: .leading, spacing: 5) {
+                SoundMeterView(reading: outputCheck.reading, title: outputCheck.running ? "Playing" : "Idle",
+                               active: outputCheck.running, output: true)
+                Text(outputHint).font(.callout).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
+            }
         }
     }
 }
@@ -90,9 +130,10 @@ private struct SoundRow<Port: SoundPort>: View {
     let symbol: String
     @Binding var selection: SoundSelection<Port>
     let locked: Bool
+    var pinned = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label(title, systemImage: symbol).font(.headline)
                 Spacer()
@@ -119,8 +160,8 @@ private struct SoundRow<Port: SoundPort>: View {
                     }
                 }
                 .labelsHidden().accessibilityLabel(title + " device")
-                .disabled(selection.devices.isEmpty || locked)
-                .help(selection.selected?.name ?? "No device selected")
+                .disabled(selection.devices.isEmpty || locked || pinned)
+                .help(pinned ? "Stop monitoring to change inputs." : (selection.selected?.name ?? "No device selected"))
                 Group {
                     if let device = selection.selected, device == selection.system {
                         Label("Mac default", systemImage: "checkmark.circle.fill")

@@ -2,7 +2,8 @@ import ControllerCore
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable {
-    case general = "General", controller = "Controller", keyboard = "Keyboard", mouse = "Mouse", speaker = "Speaker"
+    case general = "General", controller = "Controller", keyboard = "Keyboard", mouse = "Mouse"
+    case sound = "Sound", speaker = "Speaker", camera = "Camera"
 
     var symbol: String {
         switch self {
@@ -10,16 +11,37 @@ enum SettingsSection: String, CaseIterable {
         case .controller: return "gamecontroller"
         case .keyboard: return "keyboard"
         case .mouse: return "computermouse"
+        case .sound: return InputKind.microphone.symbol
         case .speaker: return InputKind.speaker.symbol
+        case .camera: return InputKind.camera.symbol
         }
     }
     var subtitle: String {
         switch self {
-        case .general: return "Startup, shortcuts and access"
+        case .general: return "Startup, shortcuts & access"
         case .controller: return "Light bar and sticks"
         case .keyboard: return "Backlight and OLED"
         case .mouse: return "Buttons and scrolling"
+        case .sound: return "Input and output levels"
         case .speaker: return "Shared audio output"
+        case .camera: return "Preview and quality"
+        }
+    }
+
+    static func available(in snapshot: InputSnapshot, controller: Bool, microphone: Bool,
+                          speaker: SpeakerChoice) -> [Self] {
+        let connected = snapshot.available(controller: controller, microphone: microphone)
+        return allCases.filter { item in
+            switch item {
+            case .general: return true
+            case .controller: return connected.contains(.controller)
+            case .keyboard: return PeripheralModel.connected(.azothExtreme, in: snapshot) != nil
+            case .mouse: return PeripheralModel.connected(.mxMaster4, in: snapshot) != nil
+            case .sound: return connected.contains(.microphone)
+            // Keep the saved preference editable even when its device is unplugged.
+            case .speaker: return connected.contains(.speaker) || speaker != .system
+            case .camera: return connected.contains(.camera)
+            }
         }
     }
 }
@@ -62,21 +84,21 @@ struct GlobalSettings: View {
     @ObservedObject var speakers: SpeakerRouter
     let updates: AppUpdates
     @Binding var section: SettingsSection
+    @State private var cameraID = ""
+    @State private var hasInput = false
 
     private var keyboard: DesktopHID? { PeripheralModel.connected(.azothExtreme, in: devices.current) }
     private var mouse: DesktopHID? { PeripheralModel.connected(.mxMaster4, in: devices.current) }
-    private func connected(_ item: SettingsSection) -> Bool {
-        switch item {
-        case .general: return true
-        case .controller: return service.controller != nil
-        case .keyboard: return keyboard != nil
-        case .mouse: return mouse != nil
-        case .speaker: return !speakers.devices.isEmpty || speakers.choice(for: nil) != .system
-        }
+    private var availableSections: [SettingsSection] {
+        var snapshot = devices.current
+        snapshot.audioOutputName = speakers.outputName
+        return SettingsSection.available(in: snapshot, controller: service.controller != nil,
+            microphone: hasInput, speaker: speakers.choice(for: nil))
     }
-    private var active: SettingsSection { connected(section) ? section : .general }
 
     var body: some View {
+        let available = availableSections
+        let active = available.contains(section) ? section : .general
         HStack(alignment: .top, spacing: 18) {
             Card {
                 VStack(alignment: .leading, spacing: 6) {
@@ -84,31 +106,34 @@ struct GlobalSettings: View {
                     Text("Shared across profiles").font(.callout).foregroundStyle(.secondary)
                 }
                 Divider()
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     ForEach(SettingsSection.allCases, id: \.self) { item in
                         let selected = active == item
+                        let connected = available.contains(item)
                         Button { section = item } label: {
                             HStack(spacing: 9) {
                                 Image(systemName: item.symbol).font(.system(size: 18, weight: .medium))
                                     .frame(width: 30).foregroundStyle(selected ? Color.accentColor : .secondary)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.rawValue).font(.headline)
-                                    Text(connected(item) ? item.subtitle : "Not connected")
+                                    Text(connected ? item.subtitle : "Not connected")
                                         .font(.callout).foregroundStyle(.secondary)
-                                }
+                                }.lineLimit(1)
                                 Spacer(minLength: 0)
-                            }.padding(.horizontal, 8).frame(height: 62)
+                            }.padding(.horizontal, 8).frame(minHeight: 44, idealHeight: 58, maxHeight: 62)
                             .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(!connected(item))
+                        }.buttonStyle(.plain).disabled(!connected)
                             .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 Spacer(minLength: 0)
-                Divider()
-                Button("Bluetooth settings", systemImage: "antenna.radiowaves.left.and.right") {
-                    Service.settings("com.apple.BluetoothSettings")
-                }.buttonStyle(.link)
+                VStack(alignment: .leading, spacing: 9) {
+                    Divider()
+                    Button("Bluetooth settings", systemImage: "antenna.radiowaves.left.and.right") {
+                        Service.settings("com.apple.BluetoothSettings")
+                    }.buttonStyle(.link)
+                }
             }.frame(width: 264)
             Group {
                 switch active {
@@ -120,11 +145,19 @@ struct GlobalSettings: View {
                     }
                 case .mouse:
                     if let mouse { mouseSettings(mouse) }
+                case .sound: SoundCard(service: service)
                 case .speaker: SpeakerPage(router: speakers, profile: nil)
+                case .camera:
+                    Card {
+                        Label("Camera", systemImage: InputKind.camera.symbol)
+                            .font(.title2.weight(.semibold)).padding(.bottom, 4)
+                        CameraDeviceControls(cameras: devices.current.cameras, selection: $cameraID)
+                    }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .onAppear { service.refreshInputs(force: true) }
+        .onReceive(service.microphone.$input) { hasInput = $0 != nil }
     }
 
     private var general: some View {
@@ -198,14 +231,16 @@ struct GlobalSettings: View {
         }
     }
 
-    private func permission(_ title: String, detail: String, allowed: Bool = false, open: @escaping () -> Void) -> some View {
+    private func permission(_ title: String, detail: String, allowed: Bool? = nil, open: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Text(title).fontWeight(.medium).frame(width: 144, alignment: .leading)
             Text(detail).font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            if allowed {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .font(.callout).foregroundStyle(Color.connected)
+            if let allowed {
+                Label(allowed ? "Allowed" : "Not allowed",
+                      systemImage: allowed ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(allowed ? Color.connected : Color.secondary)
+                    .help("Current access reported by macOS for this running app.")
             }
             Button("Open Settings", action: open).accessibilityLabel("Open " + title + " Settings")
         }.frame(maxHeight: .infinity)

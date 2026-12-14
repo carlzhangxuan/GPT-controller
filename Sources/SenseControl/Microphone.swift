@@ -41,7 +41,7 @@ struct MacInput: Equatable {
 
 enum MeterEvent {
     case started
-    case level(Float)
+    case level(Float, peak: Float? = nil)
     case finished, failed
 }
 
@@ -52,7 +52,7 @@ protocol InputMeter: AnyObject {
 
 // Each check owns one session. Its serial queue handles both configuration and
 // shutdown. Only scalar levels cross into the UI. No file, playback or transcription.
-private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSampleBufferDelegate {
+final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let queue = DispatchQueue(label: "SenseControl.microphone")
     private let expectedDefaultUID: String?
     private let lock = NSLock()
@@ -61,8 +61,11 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
     private var session: AVCaptureSession?
     private var report: ((MeterEvent) -> Void)?
     private var lastUpdate = 0.0
+    private var window = LevelWindow()
+    private let continuous: Bool
 
-    init(expectedDefaultUID: String?) {
+    init(expectedDefaultUID: String?, continuous: Bool = false) {
+        self.continuous = continuous
         self.expectedDefaultUID = expectedDefaultUID
     }
 
@@ -72,7 +75,7 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
             self.report = { event in DispatchQueue.main.async { report(event) } }
             // Bind the session to the selected device. Never follow a replacement
             // default device if the selected microphone disappears.
-            guard MacInput.current()?.uid == self.expectedDefaultUID,
+            guard self.continuous || MacInput.current()?.uid == self.expectedDefaultUID,
                 let device = AVCaptureDevice(uniqueID: uid), device.uniqueID == uid,
                 device.isConnected, device.hasMediaType(.audio), !self.stopped,
                 let input = try? AVCaptureDeviceInput(device: device)
@@ -83,8 +86,15 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
             session.addInput(input)
             let output = AVCaptureAudioDataOutput()
             guard session.canAddOutput(output), device.isConnected,
-                MacInput.current()?.uid == self.expectedDefaultUID
+                self.continuous || MacInput.current()?.uid == self.expectedDefaultUID
             else { return self.end(.failed) }
+            guard let format = device.activeFormat.formatDescription.audioStreamBasicDescription,
+                format.mSampleRate > 0, format.mChannelsPerFrame > 0 else { return self.end(.failed) }
+            output.audioSettings = [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: format.mSampleRate,
+                AVNumberOfChannelsKey: format.mChannelsPerFrame, AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false
+            ]
             output.setSampleBufferDelegate(self, queue: self.queue)
             session.addOutput(output)
             self.session = session
@@ -92,6 +102,11 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
             session.startRunning()
             guard session.isRunning, !self.stopped else { return self.end(.failed) }
             self.report?(.started)
+            if self.continuous {
+                self.lastUpdate = ProcessInfo.processInfo.systemUptime
+                self.watch(device)
+                return
+            }
             self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self, let session = self.session else { return }
                 self.end(session.isRunning ? .finished : .failed)
@@ -103,12 +118,27 @@ private final class LocalMeter: NSObject, InputMeter, AVCaptureAudioDataOutputSa
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard report != nil, now - lastUpdate >= 0.06, CMSampleBufferGetNumSamples(sampleBuffer) > 0,
-            let db = connection.audioChannels.map(\.averagePowerLevel).max()
-        else { return }
-        lastUpdate = now
-        report?(.level(db))
+        guard let report, !stopped, sampleBuffer.numSamples > 0 else { return }
+        guard let format = sampleBuffer.formatDescription?.audioStreamBasicDescription,
+            format.mFormatID == kAudioFormatLinearPCM,
+            format.mFormatFlags & kAudioFormatFlagIsFloat != 0,
+            format.mFormatFlags & kAudioFormatFlagIsBigEndian == 0,
+            format.mBitsPerChannel == 32,
+            (try? sampleBuffer.withAudioBufferList { buffers, _ in
+                window.consume(buffers, count: sampleBuffer.numSamples, rate: format.mSampleRate) { rms, peak in
+                    report(.level(Float(rms), peak: Float(peak)))
+                }
+            }) == true else { return end(.failed) }
+        lastUpdate = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func watch(_ device: AVCaptureDevice) {
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !self.stopped, let session = self.session else { return }
+            guard device.isConnected, session.isRunning, ProcessInfo.processInfo.systemUptime - self.lastUpdate < 3
+            else { return self.end(.failed) }
+            self.watch(device)
+        }
     }
 
     func stop() {
@@ -132,7 +162,8 @@ final class MicrophoneCheck: ObservableObject {
 
     @Published private(set) var input: MacInput?
     @Published private(set) var state = State.idle
-    @Published private(set) var level = 0.0
+    @Published private(set) var reading = SoundReading()
+    var level: Double { SoundReading.fraction(reading.rms) }
     @Published private(set) var detected = false
     var running: Bool { state == .starting || state == .listening }
 
@@ -242,10 +273,10 @@ final class MicrophoneCheck: ObservableObject {
     private func handle(_ event: MeterEvent) {
         switch event {
         case .started: state = .listening
-        case .level(let db):
+        case .level(let db, let peak):
             guard db.isFinite || db == -.infinity else { return }
             receivedLevel = true
-            level = max(0, min(1, (Double(db) + 60) / 60))
+            reading.push(Double(db), Double(peak ?? db))
             // Ignore a single click or pop. This is a signal check, not voice recognition.
             consecutive = db >= -50 ? consecutive + 1 : 0
             if consecutive == 3 { detected = true }
@@ -273,7 +304,7 @@ final class MicrophoneCheck: ObservableObject {
         consecutive = 0
         receivedLevel = false
         detected = false
-        level = 0
+        reading = SoundReading()
         state = next
     }
 }

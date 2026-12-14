@@ -12,6 +12,7 @@ glow:
 test: test-control test-glow
 
 test-control:
+	./Scripts/test-signing.sh
 	swift test
 
 test-glow:
