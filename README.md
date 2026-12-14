@@ -1,5 +1,7 @@
 # Sense control
 
+[Download for Mac and see first-launch instructions](https://github.com/carlzhangxuan/GPT-controller/releases/latest) · Apple silicon · macOS 14 or later
+
 Manage your DualSense, keyboard, mouse, [microphone and headphones](GUIDE.md#check-your-microphone), and camera in one macOS panel. [Map your ROG Azoth Extreme or MX Master 4](GUIDE.md#rog-azoth-extreme-and-mx-master-4) right from its preview.
 
 - **ChatGPT** — Hold **R2** to dictate, release to review, then tap **×** to send.
