@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "application": "voiceInput",
+  "name": "Voice Input",
+  "buttons": {
+    "r2": "talk", "cross": "send", "circle": "none", "square": "none",
+    "triangle": "none", "l1": "none", "l2": "none", "r1": "none",
+    "touch": "none", "up": "up", "down": "down", "left": "left", "right": "right",
+    "l3": "none", "r3": "none", "options": "none", "create": "none"
+  }
+}

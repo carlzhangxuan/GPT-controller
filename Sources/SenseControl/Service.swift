@@ -10,7 +10,7 @@ final class Service: ObservableObject {
             savePreferences(prefs)
             resetInput(keepHeld: true)
             if prefs.application != oldValue.application {
-                if tab == 3 { tab = 0 }  // The Attack tab exists only in Meet, even with the window closed.
+                if tab == 3 { tab = 0 }  // Rebuttal is only available in Meet.
                 microphone.cancel()
                 resetMeetLink()
                 rebuttal.clear()
@@ -46,16 +46,33 @@ final class Service: ObservableObject {
     let display: ControllerDisplay
     @Published var editing: PadAction?
     let microphone: MicrophoneCheck
+    private let voiceInput: VoiceInputSession
+    var phaseTitle: String {
+        if prefs.application == .voiceInput && phase != .idle { return status }
+        return phase.rawValue
+    }
     private let savePreferences: (Preferences) -> Void
     init(
         microphone: MicrophoneCheck = MicrophoneCheck(), preferences: Preferences = .load(),
         save: @escaping (Preferences) -> Void = { $0.save() },
-        display: ControllerDisplay = ControllerDisplay()
+        display: ControllerDisplay = ControllerDisplay(), voiceInput: VoiceInputSession = VoiceInputSession()
     ) {
         self.prefs = preferences
         self.savePreferences = save
         self.microphone = microphone
         self.display = display
+        self.voiceInput = voiceInput
+        voiceInput.notify = { [weak self] phase, message in
+            guard let self else { return }
+            self.status = message
+            self.phase = phase
+            guard let app = NSApp else { return }
+            if message.isEmpty || app.isActive {
+                self.hud.hide()
+            } else {
+                self.hud.show(message, live: phase != .idle)
+            }
+        }
     }
     var updateIcon: () -> Void = {}
     private let hub = ControllerHub()
@@ -116,6 +133,7 @@ final class Service: ObservableObject {
                 self.pointerKey = nil
                 self.endModels()
                 let next = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                if self.voiceInput.phase != .idle { self.voiceInput.focusLost() }
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                     && self.panelVisible && self.prefs.application == .googleMeet
                 if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
@@ -214,6 +232,7 @@ final class Service: ObservableObject {
         return app.processIdentifier
     }
     private func resetInput(keepHeld: Bool = false) {
+        voiceInput.cancel()
         releaseMeetDevices()
         endModels()
         interrupt()
@@ -250,6 +269,16 @@ final class Service: ObservableObject {
         guard let (action, down) = pressed.change(key, value: value, binding: prefs[key]) else { return }
         keys = Set(pressed.held.keys)
         if down { lastKey = key }
+        if prefs.application == .voiceInput {
+            if !down {
+                if action == .talk { voiceInput.release(key) }
+                return
+            }
+            guard prefs.enabled, editing == nil, action != .none, hasControlAccess() else { return }
+            if action == .talk { microphone.cancel() }
+            voiceInput.press(key, action: action, language: prefs.voiceLanguage)
+            return
+        }
         if prefs.application == .googleMeet {
             if down {
                 meetButton(key, action)
@@ -860,6 +889,7 @@ final class Service: ObservableObject {
 
     func openSelectedApp() {
         switch prefs.application {
+        case .voiceInput: return
         case .chatGPT: launch(prefs.openApp, token: nil)
         case .googleMeet:
             if !ChromeMeet.openHome() { report("Install Google Chrome to open Google Meet.") }

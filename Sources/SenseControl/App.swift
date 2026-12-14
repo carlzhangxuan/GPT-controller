@@ -62,7 +62,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         item.button?.image = image
         item.button?.toolTip =
             service.prefs.application.name + " · "
-            + (service.prefs.enabled ? service.phase.rawValue : "Paused")
+            + (service.prefs.enabled ? service.phaseTitle : "Paused")
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -83,7 +83,21 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         menu.addItem(.separator())
         add("Open Sense control", #selector(show), ",")
         add(service.prefs.enabled ? "Pause Controls" : "Enable Controls", #selector(toggle))
-        add("Open " + service.prefs.launchName, #selector(openSelectedApp))
+        if service.prefs.application == .voiceInput {
+            let choices = NSMenu()
+            for language in VoiceLanguage.allCases {
+                let item = choices.addItem(withTitle: language.name, action: #selector(selectLanguage(_:)),
+                    keyEquivalent: "")
+                item.representedObject = language
+                item.state = language == service.prefs.voiceLanguage ? .on : .off
+                item.target = self
+            }
+            let item = menu.addItem(withTitle: "Language · " + service.prefs.voiceLanguage.shortName,
+                action: nil, keyEquivalent: "")
+            item.submenu = choices
+        } else {
+            add("Open " + service.prefs.launchName, #selector(openSelectedApp))
+        }
         menu.addItem(.separator())
         updates.populate(menu)
         menu.addItem(.separator())
@@ -98,6 +112,11 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         service.prefs.application = profile
     }
     @objc private func toggle() { service.prefs.enabled.toggle() }
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        guard service.prefs.application == .voiceInput, let choice = sender.representedObject as? VoiceLanguage,
+            service.phase == .idle else { return }
+        service.prefs.voiceLanguage = choice
+    }
     @objc private func openSelectedApp() { service.openSelectedApp() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func show() {
@@ -119,6 +138,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
 
 extension SenseControlApp: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(selectProfile(_:)) || canSelectProfile
+        if menuItem.action == #selector(selectLanguage(_:)) { return service.phase == .idle }
+        return menuItem.action != #selector(selectProfile(_:)) || canSelectProfile
     }
 }

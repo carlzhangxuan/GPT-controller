@@ -3,6 +3,10 @@ import SwiftUI
 final class Feedback {
     private let panel: NSPanel
     private var dismiss: DispatchWorkItem?
+    func hide() {
+        dismiss?.cancel()
+        panel.orderOut(nil)
+    }
     init() {
         panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 88),

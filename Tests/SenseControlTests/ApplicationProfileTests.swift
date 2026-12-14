@@ -73,6 +73,109 @@ final class ApplicationProfileTests: XCTestCase {
         XCTAssertFalse(p.application.actions.contains(where: \.isMeet))
     }
 
+    func testVoiceInputOffersOnlyDictationReturnAndArrows() throws {
+        var p = Preferences()
+        p.setShortcut(Shortcut(accelerator: "Cmd+Return"), for: .send)
+        p.holdSendMilliseconds = 500
+        p.application = .voiceInput
+        XCTAssertEqual(p.application.fileName, "VoiceInput.json")
+        XCTAssertEqual(p.mappingName, "Voice Input")
+        XCTAssertEqual(p.application.actions, [.none, .talk, .send, .up, .down, .left, .right])
+        let defaults: [PadKey: PadAction] = [
+            .r2: .talk, .cross: .send, .up: .up, .down: .down, .left: .left, .right: .right,
+        ]
+        let map = ChatKeymap()
+        for key in PadKey.allCases {
+            XCTAssertEqual(p[key], defaults[key] ?? .none)
+            XCTAssertNil(map.shortcut(p[key], p))
+        }
+        XCTAssertFalse(p.permits(p.openApp))
+        XCTAssertFalse(map.canPressDraftSend(p))
+        for (term, key) in [("Apple", PadKey.r2), ("return", .cross), ("history", .up), ("suggestion", .right)] {
+            XCTAssertTrue(map.matches(term, key: key, prefs: p))
+        }
+        for term in ["Steer", "meet", "GPT", "Cmd+Return"] {
+            XCTAssertFalse(PadKey.allCases.contains { map.matches(term, key: $0, prefs: p) })
+        }
+        p[.r2] = .meetMic
+        p[.cross] = .steer
+        XCTAssertEqual(p[.r2], .talk)
+        XCTAssertEqual(p[.cross], .send)
+    }
+
+    func testVoiceLanguageAndRemapsSurviveUpgradeAndProfileSwitches() throws {
+        var original = Preferences()
+        original[.cross] = .undo
+        original.application = .googleMeet
+        original[.r2] = .meetCheck
+        let saved = try JSONEncoder().encode(original)
+        XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("selectedVoiceLanguage"))
+        var p = try JSONDecoder().decode(Preferences.self, from: saved)
+        XCTAssertEqual(p.voiceLanguage, .chinese)
+        XCTAssertEqual(VoiceLanguage.allCases.map(\.rawValue), ["zh-CN", "en-US", "ja-JP"])
+        p.application = .voiceInput
+        p.moveDictation(to: .l1)
+        p[.cross] = .left
+        for language in VoiceLanguage.allCases {
+            p.voiceLanguage = language
+            p = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
+            XCTAssertEqual(p.application, .voiceInput)
+            XCTAssertEqual(p.voiceLanguage, language)
+            XCTAssertEqual(p.voiceLanguage.locale, Locale(identifier: language.rawValue))
+            XCTAssertEqual(p[.l1], .talk)
+            XCTAssertEqual(p[.r2], .none)
+            XCTAssertEqual(p[.cross], .left)
+        }
+        p.application = .chatGPT
+        XCTAssertEqual(p[.cross], .undo)
+        p.application = .googleMeet
+        XCTAssertEqual(p[.r2], .meetCheck)
+        p.restoreDefaults()
+        p.application = .voiceInput
+        XCTAssertEqual(p[.cross], .left)
+        p.restoreDefaults()
+        XCTAssertEqual(p[.cross], .send)
+        XCTAssertEqual(p[.r2], .talk)
+        XCTAssertEqual(p.voiceLanguage, .japanese)
+        p.application = .chatGPT
+        XCTAssertEqual(p[.cross], .undo)
+    }
+
+    func testVoiceInputImportExportKeepsLocalOverridesAndValidatesTarget() throws {
+        var p = Preferences()
+        let chat = try p.exportActiveProfile()
+        p.application = .googleMeet
+        let meet = try p.exportActiveProfile()
+        p.application = .voiceInput
+        p.voiceLanguage = .english
+        p[.left] = .right
+        var voice = VoiceInputMapping.builtIn
+        voice.name = "Terminal"
+        voice.buttons["l3"] = .up
+        try p.importActiveProfile(JSONEncoder().encode(voice))
+        XCTAssertEqual(p.mappingName, "Terminal")
+        XCTAssertTrue(p.hasImportedMapping)
+        let exported = try p.exportActiveProfile()
+        let restored = try VoiceInputMapping.decode(exported)
+        XCTAssertEqual(restored.buttons["l3"], .up)
+        XCTAssertEqual(restored.buttons["left"], .right)
+        XCTAssertThrowsError(try MeetMapping.decode(exported))
+        XCTAssertThrowsError(try p.importActiveProfile(meet))
+        XCTAssertThrowsError(try p.importActiveProfile(chat))
+        for action: PadAction? in [nil, .steer, .click, .meetJoin, .open, .paste] {
+            voice.buttons["cross"] = action
+            XCTAssertThrowsError(try p.importActiveProfile(JSONEncoder().encode(voice)))
+        }
+        XCTAssertEqual(try p.exportActiveProfile(), exported)
+        p.restoreDefaults()
+        XCTAssertEqual(p[.left], .left)
+        XCTAssertEqual(p[.l3], .up)
+        p.useActiveBuiltIn()
+        XCTAssertFalse(p.hasImportedMapping)
+        XCTAssertEqual(p[.l3], .none)
+        XCTAssertEqual(p.voiceLanguage, .english)
+    }
+
     func testImportedProfilesAndResetsAreIndependent() throws {
         var p = Preferences()
         var chat = MappingProfile.builtIn

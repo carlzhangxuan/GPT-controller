@@ -24,6 +24,50 @@ private struct KeyCap: View {
     }
 }
 
+private struct VoiceOptions: View {
+    @Binding var language: VoiceLanguage
+    @State private var access = VoiceAccess.current
+    @State private var requesting = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Apple Speech", systemImage: "waveform").fontWeight(.medium)
+                Spacer()
+                Text("On this Mac").foregroundStyle(.secondary)
+            }.font(.callout)
+            Picker("Language", selection: $language) {
+                ForEach(VoiceLanguage.allCases) { value in Text(value.shortName).tag(value) }
+            }.labelsHidden().pickerStyle(.segmented)
+            Group {
+                switch access {
+                case .ready:
+                    Label("Focus a text field or terminal to dictate.", systemImage: "text.cursor")
+                        .font(.callout).foregroundStyle(.secondary)
+                case .setup:
+                    Button {
+                        requesting = true
+                        VoiceAccess.request {
+                            access = .current
+                            requesting = false
+                        }
+                    } label: {
+                        Label("Set up Voice Input", systemImage: "mic").frame(maxWidth: .infinity)
+                    }.disabled(requesting).help("Allow Speech Recognition and Microphone access.")
+                case .speech, .microphone:
+                    Button(access == .speech ? "Allow Speech Recognition…" : "Allow Microphone…") {
+                        Service.settings("com.apple.preference.security?Privacy_" +
+                            (access == .speech ? "SpeechRecognition" : "Microphone"))
+                    }
+                }
+            }.frame(height: 24)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            access = .current
+        }
+    }
+}
+
 struct PanelView: View {
     @ObservedObject var service: Service
     let updates: AppUpdates
@@ -36,6 +80,7 @@ struct PanelView: View {
     @State private var showAppOptions = false
     private var isRebuttal: Bool { isMeet && service.tab == 3 }
     private var isMeet: Bool { prefs.application == .googleMeet }
+    private var isVoice: Bool { prefs.application == .voiceInput }
     private var meetFocus: String {
         guard prefs.enabled else { return "Controls paused" }
         guard let tab = service.meetLink.current else { return "Controls · Select Meet in Chrome" }
@@ -118,8 +163,12 @@ struct PanelView: View {
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer()
-                Button("Open " + prefs.launchName) { service.openSelectedApp() }
-                    .buttonStyle(.link)
+                if isVoice {
+                    Text(prefs.voiceLanguage.shortName).foregroundStyle(.secondary)
+                } else {
+                    Button("Open " + prefs.launchName) { service.openSelectedApp() }
+                        .buttonStyle(.link)
+                }
                 Divider().frame(height: 13)
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
             }.font(.callout).padding(.horizontal, 26).frame(height: 43)
@@ -178,6 +227,16 @@ struct PanelView: View {
                         hint(.meetHoldMic, "Talk")
                         Spacer()
                         hint(.meetHoldCamera, "Video")
+                    } else if isVoice {
+                        hint(.talk, "Dictate")
+                        Spacer()
+                        hint(.send, "Return")
+                        Spacer()
+                        if prefs[.up] == .up && prefs[.down] == .down
+                            && prefs[.left] == .left && prefs[.right] == .right {
+                            KeyCap(title: "D-pad")
+                            Text("Arrows").font(.callout)
+                        }
                     } else {
                         hint(.talk, "Dictate")
                         Spacer()
@@ -190,7 +249,7 @@ struct PanelView: View {
                         hint(.cancel, "Cancel")
                     }
                 }
-                Text(isMeet ? meetHint : modelHint ?? steerHint)
+                Text(isVoice ? "Hold to speak. Release to type in the focused field." : (isMeet ? meetHint : modelHint ?? steerHint))
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.9)
             }.frame(width: 407)
             VStack(spacing: 12) {
@@ -235,6 +294,8 @@ struct PanelView: View {
                                 Label("Edit mapping", systemImage: "gamecontroller").frame(maxWidth: .infinity)
                             }
                         }
+                    } else if isVoice {
+                        VoiceOptions(language: $service.prefs.voiceLanguage)
                     } else {
                         HStack {
                             Text("Hold to talk")
@@ -338,7 +399,7 @@ struct PanelView: View {
                     Button("Use built-in profile") { service.useBuiltInMapping() }.disabled(
                         !prefs.hasImportedMapping)
                 }.fixedSize()
-                if !isMeet { Button("Rescan ChatGPT") { service.rescan() } }
+                if prefs.application == .chatGPT { Button("Rescan ChatGPT") { service.rescan() } }
                 Button("Restore defaults") {
                     service.prefs.restoreDefaults()
                     query = ""
@@ -356,14 +417,14 @@ struct PanelView: View {
                         bindingList(Array(matchedKeys.dropFirst(9)), showSteer: true)
                     } else {
                         Card {
-                            if matchedKeys.contains(where: { prefs[$0] == .send || prefs[$0] == .steer }) {
+                            if prefs.application == .chatGPT && matchedKeys.contains(where: { prefs[$0] == .send || prefs[$0] == .steer }) {
                                 steerSetting
                                 Text(steerHint).font(.callout).foregroundStyle(.secondary)
                                 Divider()
                             }
                             Text("Edit a mapping").font(.headline)
                             Text(
-                                isMeet
+                                isVoice ? "Assign dictation, Return or an arrow key to any button." : isMeet
                                     ? "Choose an action for any button. Select the meeting tab in Chrome."
                                     : "Pick a new action from the menu or click its shortcut to change what Sense control sends to ChatGPT."
                             )
@@ -374,7 +435,7 @@ struct PanelView: View {
                     }
                 }
                 Text(
-                    isMeet
+                    isVoice ? "Return and the arrow keys work just like the keyboard in the focused app." : isMeet
                         ? "Google Chrome · Mic and camera work in preview and in calls. Join is available in preview only."
                         : "Choose an action, then click its Mac shortcut to edit it. Changes save automatically."
                 )
@@ -402,14 +463,17 @@ struct PanelView: View {
                         ) {
                             ForEach(prefs.application.actions) { item in
                                 Text(
-                                    item == .send && prefs.holdSendMilliseconds > 0
+                                    item == .send && prefs.application == .chatGPT && prefs.holdSendMilliseconds > 0
                                         ? "Send / Steer" : item.name
                                 )
                                 .tag(item)
                             }
                         }.labelsHidden().frame(width: 152).accessibilityLabel(key.name)
                         Spacer(minLength: 0)
-                        if action == .modelLayer {
+                        if isVoice {
+                            Text(action == .talk ? "Apple Speech" : VoiceDestination.stroke(action).map { Shortcut($0).title } ?? "—")
+                                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        } else if action == .modelLayer {
                             Button(service.keymap.shortcut(.effortPicker, prefs)?.title ?? "Set key") {
                                 service.editing = .effortPicker
                             }.buttonStyle(.link).help("Edit the effort panel shortcut")
@@ -437,7 +501,7 @@ struct PanelView: View {
                         }
                     }.frame(height: 26)
                 }
-                if showSteer && !isMeet { steerSetting }
+                if showSteer && prefs.application == .chatGPT { steerSetting }
                 if showSteer && isMeet {
                     Label("Preview and in-call controls", systemImage: "video")
                         .font(.callout).foregroundStyle(.secondary).frame(height: 26)
@@ -475,7 +539,15 @@ struct PanelView: View {
     private var applicationOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(prefs.application.name + " options").font(.headline)
-            if isMeet {
+            if isVoice {
+                Text("Focus a text field or terminal. Hold the dictate button until you finish speaking. Changing focus cancels dictation.")
+                Text("Review the text before pressing Send. It presses Return, which can run a command in a terminal.")
+                Button("Edit mapping") {
+                    showAppOptions = false
+                    query = ""
+                    service.tab = 1
+                }
+            } else if isMeet {
                 Label("Google Chrome · Preview & in call", systemImage: "video")
                 Text(
                     "Keep either Chrome or Sense control in front. Meet uses ⌘D and ⌘E when focused. With this panel in front, the app presses the selected room’s controls directly."
