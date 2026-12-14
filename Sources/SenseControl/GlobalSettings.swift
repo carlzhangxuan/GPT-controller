@@ -231,14 +231,16 @@ struct GlobalSettings: View {
         }
     }
 
-    private func permission(_ title: String, detail: String, allowed: Bool = false, open: @escaping () -> Void) -> some View {
+    private func permission(_ title: String, detail: String, allowed: Bool? = nil, open: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             Text(title).fontWeight(.medium).frame(width: 144, alignment: .leading)
             Text(detail).font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            if allowed {
-                Label("Allowed", systemImage: "checkmark.circle.fill")
-                    .font(.callout).foregroundStyle(Color.connected)
+            if let allowed {
+                Label(allowed ? "Allowed" : "Not allowed",
+                      systemImage: allowed ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .font(.callout).foregroundStyle(allowed ? Color.connected : Color.secondary)
+                    .help("Current access reported by macOS for this running app.")
             }
             Button("Open Settings", action: open).accessibilityLabel("Open " + title + " Settings")
         }.frame(maxHeight: .infinity)
