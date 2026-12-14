@@ -216,7 +216,7 @@ struct CameraDeviceControls: View {
                 Spacer()
                 Toggle("Mirror preview", isOn: $mirror).disabled(camera == nil)
             }
-            Text("Local preview only. ChatGPT’s camera settings stay unchanged.")
+            Text("Local preview only. Other apps keep their camera settings.")
                 .font(.callout).foregroundStyle(.secondary)
         }
         .onChange(of: camera?.id) { _, _ in preview.stop() }

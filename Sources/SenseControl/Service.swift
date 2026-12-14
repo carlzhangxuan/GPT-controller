@@ -77,6 +77,7 @@ final class Service: ObservableObject {
     private var desktopPlan = DesktopPlan()
     private var desktopGeneration = 0
     @Published private(set) var unavailableTriggers = Set<DesktopTrigger>()
+    let monitor: SoundMonitor
     let microphone: MicrophoneCheck
     let outputCheck: OutputCheck
     let speakers: SpeakerRouter
@@ -87,13 +88,14 @@ final class Service: ObservableObject {
     }
     private let savePreferences: (Preferences) -> Void
     init(
-        microphone: MicrophoneCheck = MicrophoneCheck(), outputCheck: OutputCheck = OutputCheck(),
+        monitor: SoundMonitor = SoundMonitor(), microphone: MicrophoneCheck = MicrophoneCheck(), outputCheck: OutputCheck = OutputCheck(),
         speakers: SpeakerRouter = SpeakerRouter(), preferences: Preferences = .load(),
         save: @escaping (Preferences) -> Void = { $0.save() },
         display: ControllerDisplay = ControllerDisplay(), voiceInput: VoiceInputSession = VoiceInputSession()
     ) {
         self.prefs = preferences
         self.savePreferences = save
+        self.monitor = monitor
         self.microphone = microphone
         self.outputCheck = outputCheck
         self.speakers = speakers
@@ -220,6 +222,7 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                    self?.monitor.stop()
                     self?.sessionActive = false
                     self?.reserveShortcuts()
                     self?.keyboardLight.stop()
@@ -485,6 +488,7 @@ final class Service: ObservableObject {
         }
     }
     func stop() {
+        monitor.stop()
         refreshTimer?.invalidate()
         refreshTimer = nil
         keyboardLight.stop()

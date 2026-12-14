@@ -9,6 +9,22 @@ final class MeetLinkTests: XCTestCase {
             url: URL(string: "https://meet.google.com/\(code)?authuser=2")!)
     }
 
+    func testMicBadgeDoesNotInferTransmissionFromPreviewOrAChangedTab() {
+        let original = tab()
+        var link = MeetLink()
+        XCTAssertEqual(link.micLabel, "Meet mic unverified")
+        link.received(.init(identity: original, stage: .preview, microphoneOn: true))
+        XCTAssertEqual(link.micLabel, "Meet preview · Not in call")
+        link.received(.init(identity: original, stage: .captionsOff, microphoneOn: true))
+        XCTAssertEqual(link.micLabel, "Meet mic on")
+        link.received(.init(identity: original, stage: .ready, microphoneOn: false))
+        XCTAssertEqual(link.micLabel, "Meet muted")
+        link.received(.init(identity: original, stage: .captionsUnknown))
+        XCTAssertEqual(link.micLabel, "Meet mic unverified")
+        link.received(.init(identity: tab("qqq-wwww-eee"), stage: .ready, microphoneOn: true))
+        XCTAssertEqual(link.micLabel, "Meet mic unverified")
+    }
+
     func testCaptureNeedsReadyCallAndStopsBeingAvailableOnMissingTab() {
         let target = tab()
         var link = MeetLink()

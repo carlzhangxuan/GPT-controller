@@ -130,14 +130,20 @@ General Input uses the Mac default microphone and [Apple on-device recognition](
 
 ## Check your microphone
 
-Open **Overview → Sound**. Pick an **Input** or **Output** to test it. Choosing a device or running a test leaves your Mac defaults alone. Click **Make default** to use the selected device in apps that follow macOS. Apps such as Meet can have their own device settings. Volume and mute affect the selected device across apps.
+Open **Overview → Sound** or **Global Settings → Sound**. Pick an **Input** or **Output** to test it. Choosing a device or running a test leaves your Mac defaults alone. Click **Make default** to use the selected device in apps that follow macOS. Apps such as Meet can have their own device settings. Volume and mute affect the selected device across apps.
+
+**Monitor mic** keeps the selected microphone open across tabs, profiles, Off and window closure. It starts only when you click the button. Stop it from Sound, the footer or **Stop Mic Monitor** in the menu bar. Unplugging the device, losing the stream, sleeping the Mac, switching macOS users or quitting stops the monitor. It never resumes automatically or changes microphones when the system default changes.
+
+The number and colored bar show the loudest input channel’s 50 ms RMS level in dBFS. The scale runs from −60 to 0. The white marker holds recent sample peaks. The small graph shows the last 1.6 seconds. The monitor keeps level values in memory and never saves, transcribes or sends audio. A signal here can appear while a call is muted. The Google Meet Sound card separately shows the microphone state reported by the linked tab when available. Neither indicator confirms what another participant hears.
+
+**Test output** meters the generated left and right tones before device gain. It does not capture other applications or measure the speaker’s acoustic volume. **Global Settings → Speaker** still sets the shared output preference. **Global Settings → Camera** opens the same manual preview controls as Overview.
 
 With a DualSense connected over USB, look for these options when macOS exposes them.
 
 - **DualSense · USB microphone** — Click **Test mic** and speak for five seconds. Allow microphone access if prompted. The meter shows the input level. **Sound detected** means a sustained signal, including possible background noise. The app saves no audio.
 - **DualSense · USB headphones** — Plug headphones into the controller’s 3.5 mm jack. If the output is muted or at zero, unmute it or raise its volume gradually. Click **Test output** to hear a short tone on the left, then the right. **Tones sent** confirms playback was sent to the device. Listen to confirm both sides.
 
-Click **Stop** to end a test early. Disconnecting the selected device, leaving Sound or starting controller dictation also stops the test. The app never redirects an active test to a different device.
+Click **Stop test** or **Stop** to end a test early. Disconnecting the selected device, leaving Sound or starting controller dictation also stops the test. The app never redirects an active test to a different device.
 
 ## Steer a queued message
 

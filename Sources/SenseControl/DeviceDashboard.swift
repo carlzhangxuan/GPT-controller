@@ -114,10 +114,7 @@ struct DeviceDashboard<Application: View, Overview: View, Mapping: View>: View {
                 DesktopBindingsView(service: service, mouse: true, mice: snapshot.mice)
             }
         case .microphone:
-            Card {
-                heading("Microphone & Output", symbol: "waveform")
-                AudioDeviceControls(check: microphone, outputCheck: service.outputCheck, busy: service.phase != .idle)
-            }
+            SoundCard(service: service)
         case .speaker:
             SpeakerPage(router: speakers, profile: profile)
         case .camera:

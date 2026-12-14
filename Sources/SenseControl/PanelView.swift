@@ -250,6 +250,7 @@ struct PanelView: View {
                     }
                     Divider().frame(height: 13)
                 }
+                MonitorFooter(monitor: service.monitor)
                 Button("Quit") { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
             }.font(.callout).padding(.horizontal, 26).frame(height: 43)
         }

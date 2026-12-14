@@ -48,6 +48,7 @@ struct SoundSelection<Port: SoundPort> {
 final class OutputCheck: ObservableObject {
     enum State: Equatable { case idle, playing, sent, failed }
     @Published private(set) var state = State.idle
+    @Published private(set) var reading = SoundReading()
     var running: Bool { state == .playing }
     private let player: TonePlayer
     private var generation = 0
@@ -58,9 +59,14 @@ final class OutputCheck: ObservableObject {
         guard !running else { return }
         generation &+= 1
         let token = generation
+        reading = SoundReading()
         state = .playing
-        player.start(device) { [weak self] sent in
+        player.start(device, level: { [weak self] rms, peak in
             guard let self, token == self.generation, self.running else { return }
+            self.reading.push(rms, peak)
+        }) { [weak self] sent in
+            guard let self, token == self.generation, self.running else { return }
+            self.reading = SoundReading()
             self.state = sent ? .sent : .failed
         }
     }
@@ -68,6 +74,7 @@ final class OutputCheck: ObservableObject {
     func cancel() {
         generation &+= 1
         if running { player.stop() }
+        reading = SoundReading()
         state = .idle
     }
 }

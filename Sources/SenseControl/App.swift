@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -10,6 +11,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private let menu = NSMenu()
     private let updates = AppUpdates()
     private let profileWheel = ProfileWheelOverlay()
+    private var statusEvents = Set<AnyCancellable>()
     init(service: Service) {
         self.service = service
         super.init()
@@ -46,6 +48,7 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menu.delegate = self
         item.menu = menu
+        observeStatus()
         service.updateIcon = { [weak self] in self?.icon() }
         service.showOverview = { [weak self] in self?.show() }
         service.updateWheel = { [weak self] wheel in
@@ -62,25 +65,65 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         icon()
         show()
     }
+    private func observeStatus() {
+        // Read the settled state after @Published's willSet. Never delay a stop behind a level.
+        service.monitor.$state.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.icon() }
+            .store(in: &statusEvents)
+        service.monitor.$reading.map(\.label).removeDuplicates()
+            .throttle(for: .milliseconds(200), scheduler: DispatchQueue.main, latest: true)
+            .sink { [weak self] _ in self?.statusTitle() }
+            .store(in: &statusEvents)
+        // Sparkle also writes the status item's title when an update becomes available.
+        updates.$available.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.statusTitle() }
+            .store(in: &statusEvents)
+    }
+    private func statusTitle() {
+        guard let button = item?.button else { return }
+        let monitor = service.monitor
+        var title = ""
+        if monitor.state == .starting {
+            title = "Starting…"
+        } else if monitor.state == .live {
+            let value = monitor.reading.label
+            title = String(repeating: " ", count: max(0, 4 - value.count)) + value + " dBFS"
+        }
+        if updates.available != nil { title += " ↑" }
+        if button.title != title { button.title = title }
+    }
     private func icon() {
+        guard let button = item?.button else { return }
         let selection = service.prefs.controlSelection
-        let symbol =
+        let profileSymbol =
             selection == .off
             ? "power"
             : (service.phase != .idle
                 ? "waveform" : (service.controller != nil ? "gamecontroller.fill" : "gamecontroller"))
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Sense control")
+        let monitor = service.monitor
+        let symbol = monitor.running ? (monitor.state == .live ? "mic.fill" : "mic") : profileSymbol
+        let image = NSImage(systemSymbolName: symbol,
+            accessibilityDescription: monitor.running ? "Sense Control Pro Mic Monitor" : "Sense control")
         image?.isTemplate = true
-        item.button?.image = image
-        item.button?.toolTip = selection == .off
+        button.image = image
+        button.imagePosition = .imageLeading
+        button.font = monitor.running ? .monospacedSystemFont(ofSize: 11, weight: .medium) : .menuBarFont(ofSize: 0)
+        let profile = selection == .off
             ? "Sense Control Pro · Off"
             : selection.name + " · " + service.phaseTitle
+        button.toolTip = monitor.running
+            ? "Mic Monitor · " + (monitor.input?.name ?? "Starting…") + "\n" + profile : profile
+        statusTitle()
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func add(_ name: String, _ action: Selector?, _ shortcut: String = "") {
             let entry = menu.addItem(withTitle: name, action: action, keyEquivalent: shortcut)
             entry.target = self
+        }
+        if service.monitor.running {
+            add("Stop Mic Monitor", #selector(stopMicMonitor))
+            menu.addItem(.separator())
         }
         add(service.controller ?? "Waiting for DualSense", nil)
         menu.addItem(.separator())
@@ -153,6 +196,10 @@ final class SenseControlApp: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     @objc private func openSelectedApp() {
         guard service.prefs.controlSelection != .off else { return }
         service.openSelectedApp()
+    }
+    @objc private func stopMicMonitor() {
+        service.monitor.stop()
+        icon()
     }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func show() {
