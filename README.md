@@ -17,3 +17,14 @@ Choose **Profile → Off** to release buttons and lights while keeping your mapp
 Sense control automatically detects supported factory colors like **Nova Pink** and highlights each button as you press it.
 
 <img src="Assets/Nova-Pink.png" width="427" alt="Sense control showing a Nova Pink DualSense connected over Bluetooth with 85% battery">
+
+## Build the macOS apps
+
+[Sense Glow](SenseGlow/) is a standalone SkyDimo light strip controller with screen, microphone and playback sync. Each app has its own Swift package.
+
+| App | Build | Test | Local app |
+| --- | --- | --- | --- |
+| Sense Control | `make control` | `make test-control` | `dist/Sense control.app` |
+| Sense Glow | `make glow` | `make test-glow` | `SenseGlow/dist/Sense Glow.app` |
+
+Run `make all` to build both or `make test` to test both. The original `./build.sh` and `swift test` still target Sense Control alone.
