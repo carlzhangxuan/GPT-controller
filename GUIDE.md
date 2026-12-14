@@ -16,6 +16,16 @@ Click the controller icon in the Mac menu bar, then choose **ChatGPT**, **Google
 
 In **Overview**, check that the controller is connected and Accessibility is enabled. Use **Mapping** to search for a button, action or shortcut. **Restore defaults** clears only the selected profile’s overrides. Pause controls from the menu bar before gaming.
 
+## DualSense light bar
+
+Open **Light bar** beside the controller color in Overview or under **Settings → Controller**. Brightness and mode apply across profiles. The 3D preview follows the controller. **Test light** runs an eight-second color sequence while idle without using the microphone.
+
+- **Status** (default) uses blue for idle, red for dictation or an active Meet mic, purple while preparing or processing dictation, and orange for a muted Meet mic.
+- **Rainbow** cycles through colors while idle. Voice and Meet states take priority.
+- **System** restores the previous light color. Pausing controls or quitting also releases the light.
+
+Meet colors require a recognized microphone control in the selected meeting with Chrome or Sense control in front. When the control is missing or ambiguous, the light returns to idle. Check Meet itself for the current mute state. Light checks read control labels without starting captions or recording. Availability depends on [light support in Game Controller](https://developer.apple.com/documentation/gamecontroller/gccontroller/light).
+
 ## Voice Input
 
 1. Choose **Voice Input** in Overview. Click **Set up Voice Input** if shown and allow Speech Recognition and Microphone access. Choose Chinese (Simplified), English (US) or Japanese in Overview or the menu bar. Chinese is the default.

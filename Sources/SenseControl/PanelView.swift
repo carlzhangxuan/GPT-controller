@@ -200,7 +200,7 @@ struct PanelView: View {
     private var overview: some View {
         HStack(alignment: .top, spacing: 16) {
             Card {
-                ControllerOverview(display: service.display, keys: service.keys, connected: connected)
+                ControllerOverview(display: service.display, lightBar: service.lightBar, keys: service.keys, connected: connected)
                 HStack(spacing: 8) {
                     if let key = service.lastKey {
                         KeyCap(title: key.name, active: service.keys.contains(key))
@@ -602,7 +602,11 @@ struct PanelView: View {
                         Spacer()
                         Button("Bluetooth settings") { Service.settings("com.apple.BluetoothSettings") }
                     }
-                    Toggle("Enable controller actions", isOn: $service.prefs.enabled)
+                    HStack {
+                        Toggle("Enable controller actions", isOn: $service.prefs.enabled)
+                        Spacer()
+                        LightBarButton(lightBar: service.lightBar)
+                    }
                     Text("Pause all profiles while gaming. Overview still shows button activity.")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Divider()

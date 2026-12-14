@@ -14,6 +14,7 @@ struct Frame {
     float4 arrows;     // up, right, down, left
     float4 center;     // touch, create, options, reserved
     float4 clicks;     // L3 R3
+    float4 lightBar;   // sRGB, custom color present (including black)
 };
 struct Surface {
     float4 position [[position]];
@@ -96,6 +97,8 @@ fragment half4 controllerMaterial(Surface in [[stage_in]],constant Frame &f [[bu
     int id=in.part;
     float3 p=in.local,n=normalize(in.n),r=reflect(float3(0,0,-1),n);
     float3 ice=float3(.735,.87,1),accent=float3(.035,.665,1);
+    bool customLight=f.lightBar.w>.5 && f.state.y>.5;
+    float3 led=saturate(f.lightBar.rgb);
     float3 shell=f.paint.rgb, ink=float3(.063,.069,.085);
     float3 base=ink,glow=0.;
     bool edge=f.state.x>.5;
@@ -147,7 +150,12 @@ fragment half4 controllerMaterial(Surface in [[stage_in]],constant Frame &f [[bu
         base=ink*1.6+grip; spec=.102;
         glow+=.14*ice*band(stick-.257,.012);
     } else if(id==44||id==45) {
-        glow=accent*f.state.y*(id==44?1.29:.68);
+        // The light guide wraps the touchpad, with a dimmer lower lip.
+        if(customLight) {
+            glow=led*(id==44?1.16:.46);
+        } else {
+            glow=accent*f.state.y*(id==44?1.29:.68);
+        }
     } else if(id==46) {
         base=float3(.35);
     } else if(id>=58 && id<=61) {
@@ -175,6 +183,14 @@ fragment half4 controllerMaterial(Surface in [[stage_in]],constant Frame &f [[bu
     float3 c=base*diffuse+ice*(.36*soft+strip*.82)*spec+ice*fre*.24;
     c+=ice*(shine(n,float3(-.94,.28,-.2),15.)+shine(n,float3(.94,.55,-.16),13.))*.265;
     c=c*ao+glow;
+    // Reflect the strip along the adjacent shell and touchpad edges. Model
+    // coordinates keep the reflection in place when the controller rotates.
+    if(customLight && (id==7 || id==8 || id==9 || id==23) && p.z>.56) {
+        float rim=min(line(q,float2(.75,.52),float2(.92,.77)),
+                      line(q,float2(.92,.77),float2(1.08,1.46)));
+        float spill=band(rim,.065)*.44+band(rim,.154)*.13;
+        c+=led*(1.-saturate(c))*spill*smoothstep(.56,.72,p.z);
+    }
     float active=in.press;
     if(active>0.) {
         float3 lit=accent*(.8+.3*diffuse)+ice*fre*.53;

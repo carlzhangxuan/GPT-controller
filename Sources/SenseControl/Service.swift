@@ -22,6 +22,7 @@ final class Service: ObservableObject {
                 rebuttal.stop()
                 resetMeetLink()
             }
+            updateLight()
             updateIcon()
         }
     }
@@ -34,7 +35,7 @@ final class Service: ObservableObject {
         didSet { tabNoticeExpires = nil }
     }
     private var tabNoticeExpires: TimeInterval?
-    @Published var phase: VoicePhase = .idle { didSet { updateIcon() } }
+    @Published var phase: VoicePhase = .idle { didSet { updateLight(); updateIcon() } }
     @Published var tab = 0 {
         didSet { if tab != 3 { rebuttal.stop() } }
     }
@@ -44,6 +45,10 @@ final class Service: ObservableObject {
     private weak var panel: NSWindow?
     private var panelEvents = Set<AnyCancellable>()
     let display: ControllerDisplay
+    let lightBar = ControllerLight()
+    private var lightsRunning = false
+    private var meetLightTimer: Timer?
+    private var lightMicrophone: Bool?
     @Published var editing: PadAction?
     let microphone: MicrophoneCheck
     private let voiceInput: VoiceInputSession
@@ -90,6 +95,10 @@ final class Service: ObservableObject {
     private lazy var meetFeedback: (String, Bool) -> Void = { [weak self] message, warning in
         guard let self, self.prefs.application == .googleMeet || warning
         else { return }
+        if self.monitorMeetLight {
+            self.invalidateMicReading()
+            self.refreshMeet()
+        }
         self.report(message)
     }
 
@@ -122,6 +131,8 @@ final class Service: ObservableObject {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     func start() {
+        lightsRunning = true
+        lightBar.modeChanged = { [weak self] in self?.updateLight() }
         microphone.observe()
         loadShortcuts()
         refresh()
@@ -141,6 +152,10 @@ final class Service: ObservableObject {
                 let panelActive = next?.processIdentifier == ProcessInfo.processInfo.processIdentifier
                     && self.panelVisible && self.prefs.application == .googleMeet
                 if next?.bundleIdentifier != ChromeMeet.bundle && !panelActive { self.releaseMeetDevices() }
+                if self.prefs.application == .googleMeet {
+                    self.lightMicrophone = nil
+                    self.updateLight()
+                }
                 if next?.processIdentifier != self.targetPID && !(panelActive && self.pendingJoin != nil) {
                     self.cancelAction()
                 }
@@ -154,9 +169,18 @@ final class Service: ObservableObject {
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(
                 center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                    self?.lightsRunning = false
+                    self?.updateLight()
                     self?.suspendPanel()
                     self?.resetInput()
                 })
+        }
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            observers.append(center.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                self?.lightsRunning = true
+                self?.updateLight()
+                self?.refreshMeet()
+            })
         }
         hub.onDevicesChanged = { [weak self] in
             guard let self, self.controller != nil else { return }
@@ -166,6 +190,8 @@ final class Service: ObservableObject {
             guard let self else { return }
             self.resetInput()
             self.controller = name
+            self.lightMicrophone = nil
+            self.updateLight()
             self.display.connect(name)
             self.refreshBattery()
             self.status = name == nil ? "Controller disconnected. Waiting to reconnect." : ""
@@ -194,6 +220,7 @@ final class Service: ObservableObject {
         let live = AXIsProcessTrusted()
         if access != live {
             access = live
+            updateLight()
             status = ""
         }
     }
@@ -264,6 +291,8 @@ final class Service: ObservableObject {
         }
     }
     func stop() {
+        lightsRunning = false
+        updateLight()
         suspendPanel()
         resetInput()
         for item in observers { NSWorkspace.shared.notificationCenter.removeObserver(item) }
@@ -287,6 +316,7 @@ final class Service: ObservableObject {
             if down {
                 meetButton(key, action)
             } else if action == .meetHoldMic {
+                if meetMic.active { invalidateMicReading() }
                 meetMic.release(key)
             } else if action == .meetHoldCamera {
                 meetCamera.release(key)
@@ -781,23 +811,88 @@ final class Service: ObservableObject {
     private func resetMeetLink() {
         probing?.cancel()
         probing = nil
+        lightMicrophone = nil
+        updateLight()
         if tabNoticeExpires != nil { status = "" }
         if meetLink != MeetLink() { meetLink = MeetLink() }
+    }
+
+    private var monitorMeetLight: Bool {
+        lightsRunning && prefs.enabled && prefs.application == .googleMeet &&
+            lightBar.mode != .system && hub.lightBar != nil && access
+    }
+
+    private var meetInFront: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == ChromeMeet.bundle ||
+            (NSApp?.isActive == true && panelVisible)
+    }
+
+    private func invalidateMicReading() {
+        guard monitorMeetLight else { return }
+        // A probe that started before a toggle can still return the old state.
+        probing?.cancel()
+        probing = nil
+        lightMicrophone = nil
+        updateLight()
+    }
+
+    private func updateLight() {
+        guard lightsRunning else {
+            lightBar.stop()
+            meetLightTimer?.invalidate()
+            meetLightTimer = nil
+            return
+        }
+        if monitorMeetLight {
+            if meetLightTimer == nil {
+                let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+                    guard let self, self.meetInFront else { return }
+                    // Overview and Rebuttal already refresh on their own timer.
+                    if self.panelVisible && (self.tab == 0 || self.tab == 3) { return }
+                    self.refreshMeet()
+                }
+                timer.tolerance = 0.2
+                RunLoop.main.add(timer, forMode: .common)
+                meetLightTimer = timer
+            }
+        } else {
+            meetLightTimer?.invalidate()
+            meetLightTimer = nil
+            lightMicrophone = nil
+        }
+        let signal = LightSignal.resolve(profile: prefs.application, phase: phase, microphoneOn: lightMicrophone)
+        lightBar.update(output: hub.lightBar, connected: controller != nil, enabled: prefs.enabled,
+            profile: prefs.application, signal: signal)
+    }
+
+    // An unverified tab must never inherit the last meeting's mic indication.
+    // A light-only check cannot bind a new room or authorize caption capture.
+    private func updateMeetLight(_ result: Result<MeetReadiness, Error>) {
+        guard monitorMeetLight else { return }
+        if meetInFront, case let .success(value) = result, value.identity.matches(meetLink.bound) {
+            lightMicrophone = value.microphoneOn
+        } else {
+            lightMicrophone = nil
+        }
+        updateLight()
     }
 
     // The panel reads readiness, never speech, before the user requests Start.
     // Poll away from the main thread so a slow Chrome tree cannot block release.
     func refreshMeet() {
-        guard prefs.application == .googleMeet, prefs.enabled, panelVisible, probing == nil,
-            tab == 0 || tab == 3 else { return }
+        let forPanel = panelVisible && (tab == 0 || tab == 3)
+        guard prefs.application == .googleMeet, prefs.enabled, probing == nil,
+            forPanel || (monitorMeetLight && meetInFront) else { return }
         probing = Task { @MainActor [weak self] in
             let result: Result<MeetReadiness, Error>
             do { result = .success(try await MeetCaptionReader.probe()) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
             self.probing = nil
-            guard self.panelVisible else { return }
-            self.applyMeetProbe(result)
+            if forPanel && self.panelVisible && (self.tab == 0 || self.tab == 3) {
+                self.applyMeetProbe(result)
+            }
+            self.updateMeetLight(result)
         }
     }
 
@@ -866,6 +961,7 @@ final class Service: ObservableObject {
         if let device = action.meetDevice {
             let control = device == .mic ? meetMic : meetCamera
             control.press(key, temporary: action.temporary, in: meet)
+            if device == .mic && control.active { invalidateMicReading() }
             return
         }
         guard action == .meetJoin else {
